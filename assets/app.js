@@ -3544,7 +3544,7 @@
     }));
   }
   // Ruta de entrada: una sola página con tres pasos y nada más. Es la alternativa a abrir
-  // con 63 proyectos y 459 fichas, que es lo que hacía la portada anterior.
+  // con 63 proyectos y 464 fichas, que es lo que hacía la portada anterior.
   vistas.empezar = () => {
     const catalogo = (typeof Proyectos !== "undefined" ? Proyectos.PROYECTOS : []) || [];
     const porId = new Map(catalogo.map((p) => [p.id, p]));
@@ -3590,7 +3590,7 @@
           <li><a href="#/rutas/datos">Ruta completa: Datos desde cero</a></li>
           <li><a href="#/rutas/ingenieria">Ruta completa: Ingeniería de datos</a></li>
           <li><a href="#/datasets">Los datos que vas a usar, con su licencia</a></li>
-          <li><a href="#/caso/finanzas">Un caso resuelto de principio a fin</a></li>
+          <li><a href="#/caso/pvpc-luz">Un caso resuelto de principio a fin</a></li>
         </ul>
       </section>`;
   };
@@ -3708,7 +3708,7 @@
       return `<div class="migas"><a href="#/">Inicio</a> › <a href="#/datasets">Datos</a> › ${esc(c.id)}</div>
         <h1>${esc(c.titulo)}</h1>
         <p class="portada-definicion">${esc(c.descripcion || "")}</p>
-        <p class="nota-pie">${esc(String(c.filas || 0))} filas · ${(c.columnas || []).length} columnas · origen ${esc(c.origen || "—")} · licencia ${esc(c.licencia || "—")}</p>
+        <p class="nota-pie">${esc(String(c.filas || 0))} filas · ${(c.columnas || []).length} columnas · origen ${esc(String(c.origen || "—").replace("sintetico", "sintético"))} · licencia ${esc(c.licencia || "—")}</p>
         <p class="acciones-fila"><a class="boton primario" href="${esc(c.fichero)}" download>Descargar CSV</a></p>
         <section>
           <h2>Columnas</h2>
@@ -3726,7 +3726,7 @@
         </section>
         <section>
           <h2>Procedencia</h2>
-          <p class="nota-pie">Generado por <code>datos/generar-datasets.mjs</code>, con semilla fija. Licencia ${esc(c.licencia || "—")} · origen ${esc(c.origen || "—")}.</p>
+          <p class="nota-pie">Generado por <code>datos/generar-datasets.mjs</code>, con semilla fija. Licencia ${esc(c.licencia || "—")} · origen ${esc(String(c.origen || "—").replace("sintetico", "sintético"))}.</p>
           <p class="nota-pie">Huella SHA-256: <code>${esc(c.checksum || "—")}</code>
             <button type="button" class="boton" data-copiar-checksum="${esc(c.checksum || "")}">Copiar</button>
             <span class="nota-pie" id="checksum-aviso" role="status"></span></p>
@@ -3734,7 +3734,7 @@
     }
 
     const tarjetas = conjuntos.map((c) => `<li class="proyecto-tarjeta" data-dataset="${esc(c.id)}" data-texto="${esc(sinAcentos([c.titulo, c.descripcion, (c.columnas || []).map((x) => x.nombre).join(" "), usos(c.id).map((p) => (p.titulo || "") + " " + (p.resumen || "")).join(" ")].join(" ")))}">
-      <span class="proyecto-tarjeta-coleccion">${esc(c.origen || "")} · ${esc(c.licencia || "")}</span>
+      <span class="proyecto-tarjeta-coleccion">${esc(String(c.origen || "").replace("sintetico", "sintético"))} · ${esc(c.licencia || "")}</span>
       <h3 class="proyecto-tarjeta-titulo"><a href="#/datasets/${esc(c.id)}">${esc(c.titulo)}</a></h3>
       <p class="proyecto-tarjeta-meta"><span>${esc(String(c.filas || 0))} filas</span><span>${(c.columnas || []).length} columnas</span><span>${usos(c.id).length ? usos(c.id).length + " proyectos" : "sin proyectos todavía"}</span></p>
       <p class="proyecto-tarjeta-resumen">${esc(c.descripcion || "")}</p>
@@ -3848,7 +3848,7 @@
         <ol class="portada-pasos">
           <li><strong>Aprende</strong><p>El temario va por niveles y cada ficha trae el código ejecutado y su salida real.</p><a href="#/temario">Ver el temario →</a></li>
           <li><strong>Practica</strong><p>Laboratorios y conjuntos de datos para repetir lo leído con tus manos.</p><a href="#/laboratorios">Ir a los laboratorios →</a></li>
-          <li><strong>Demuestra</strong><p>Un proyecto con datos, rúbrica y paquete descargable: lo que se enseña a quien contrata.</p><a href="#/proyectos">Ver los proyectos →</a> · <a href="#/caso/finanzas">Un proyecto hecho, de principio a fin</a> · <a href="#/caso/futbol">Uno con datos de Castilla y León</a></li>
+          <li><strong>Demuestra</strong><p>Un proyecto con datos, rúbrica y paquete descargable: lo que se enseña a quien contrata.</p><a href="#/proyectos">Ver los proyectos →</a> · <a href="#/caso/pvpc-luz">Un proyecto hecho, de principio a fin</a> · <a href="#/caso/futbol">Uno con datos de Castilla y León</a></li>
         </ol>
       </section>
 
@@ -4790,7 +4790,7 @@
     }
 
     const facetas = (rotulo, actual, opciones, campo) => `<p class="nota-pie biblioteca-facetas">${esc(rotulo)}: ` +
-      `<a class="boton${actual === "" ? " activo" : ""}" href="${enlaceBusqueda(f.consulta, campo === "ruta" ? "" : f.ruta, campo === "nivel" ? "" : f.nivel, f.tipo, 1, f.orden, f.solo)}">todas</a> ` +
+      `<a class="boton${actual === "" ? " activo" : ""}" href="${enlaceBusqueda(f.consulta, campo === "ruta" ? "" : f.ruta, campo === "nivel" ? "" : f.nivel, f.tipo, 1, f.orden, f.solo)}">${campo === "nivel" ? "todos" : "todas"}</a> ` +
       opciones.map(([v, etiqueta]) => `<a class="boton${actual === v ? " activo" : ""}" href="${enlaceBusqueda(f.consulta, campo === "ruta" ? v : f.ruta, campo === "nivel" ? v : f.nivel, f.tipo, 1, f.orden, f.solo)}">${esc(etiqueta)}</a>`).join(" ") +
       "</p>";
 
@@ -5250,11 +5250,6 @@
       : `<p class="nota-pie" id="cuaderno-vacio">Todavía no hay historial: en cuanto abras una ficha, aparecerá aquí con su fecha.</p>`;
     return `<div class="migas"><a href="#/">Inicio</a> › Progreso</div>
       <h1>Mi progreso</h1>
-      <section class="progreso-examen" aria-labelledby="examen-titulo">
-        <h2 id="examen-titulo">Fecha del examen (opcional)</h2>
-        <p class="nota-pie">Si la pones, ninguna pregunta se programa más allá de la mitad de los días que queden: lo que caiga después del examen no se estudia.</p>
-        <p><label for="examen-fecha">Fecha del examen</label> <input type="date" id="examen-fecha" value="${esc(pref && pref.examen ? pref.examen : "")}"> ${diasHastaExamen() === null ? "" : `<span class="nota-pie">quedan ${diasHastaExamen()} días</span>`}</p>
-      </section>
       ${almacenFalla ? `<p class="nota-pie aviso-almacen" id="informe-almacen">Este navegador no deja guardar en este equipo: lo que hagas ahora se perderá al cerrar la pestaña.</p>` : ""}
       ${calibracionHtml()}
 
@@ -10029,7 +10024,7 @@ python verificar.py   # 14 comprobaciones, VERDE</code></pre></div>
       <header class="cabecera-ejemplo">
         <p class="rotulo-ejemplo">Sobre el proyecto</p>
         <h1>Quién está detrás</h1>
-        <p class="resumen-ficha">Soy David. Data School es un proyecto personal para aprender datos e IA construyendo algo que se pueda abrir y comprobar: 459 fichas, 63 paquetes descargables y cada cifra con su verificador.</p>
+        <p class="resumen-ficha">Soy David. Data School es un proyecto personal para aprender datos e IA construyendo algo que se pueda abrir y comprobar: 464 fichas, 63 paquetes descargables y cada cifra con su verificador.</p>
       </header>
       <article class="articulo-ejemplo">
         <h2>Qué busco</h2>
@@ -10058,10 +10053,10 @@ python verificar.py   # 14 comprobaciones, VERDE</code></pre></div>
       <article class="articulo-ejemplo">
       <section aria-labelledby="casos-datos-titulo">
         <h2 id="casos-datos-titulo">Cinco proyectos de datos</h2>
-        <p class="nota-pie">Si no sabes por dónde empezar: <a href="casos/finanzas.html">la factura de la luz</a> se lee en diez minutos y no necesita matemáticas. Los demás, en este orden: F1, fútbol, Airbnb y taxis.</p>
+        <p class="nota-pie">Si no sabes por dónde empezar: <a href="casos/pvpc-luz.html">la factura de la luz</a> se lee en diez minutos y no necesita matemáticas. Los demás, en este orden: F1, fútbol, Airbnb y taxis.</p>
         <ul class="proyectos-rejilla">
           ${[
-            ["finanzas", "¿Cuánto ahorra mover el consumo de la luz?", "Para entender tu factura", "16 % menos moviendo 2 kWh al día"],
+            ["pvpc-luz", "¿Cuánto ahorra mover el consumo de la luz?", "Para entender tu factura", "16 % menos moviendo 2 kWh al día"],
             ["f1", "¿Qué probabilidad hay de podio según la parrilla?", "Para leer una carrera", "Salir primero acaba en podio 8 de cada 10 veces"],
             ["futbol", "¿Se puede predecir el resultado de un partido?", "Para una porra o un panel", "6,3 % menos de error que Elo"],
             ["airbnb-madrid", "¿De qué depende el precio de un Airbnb?", "Para poner precio a un piso", "58 € de error medio; el lujo se le escapa"],
@@ -10103,7 +10098,7 @@ python verificar.py   # 14 comprobaciones, VERDE</code></pre></div>
           <li><strong>P73 · Coste del falso positivo</strong> — una regla de fraude que no compensa con el margen supuesto. <a href="#/proyectos/P73">Ficha</a>.</li>
         </ul>
         <h2>Formación</h2>
-        <p><strong>Temario Data School</strong> (459 fichas, 63 paquetes): estadística, SQL, ingeniería de datos, machine learning, finanzas cuantitativas y BI. Formación autodidacta documentada y verificada; no es un título oficial.</p>
+        <p><strong>Temario Data School</strong> (464 fichas, 63 paquetes): estadística, SQL, ingeniería de datos, machine learning, finanzas cuantitativas y BI. Formación autodidacta documentada y verificada; no es un título oficial.</p>
         <h2>Contacto</h2>
         <p>A través del <a href="#/portfolio">portfolio</a> y del repositorio del sitio. Disponible para prácticas de Business Analyst.</p>
         <p class="nota-pie">Este CV es una versión de proyectos, sin datos personales de contacto publicados. Para una copia, imprime esta página y guárdala como PDF.</p>
@@ -11361,8 +11356,8 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
           <line x1="10" y1="108" x2="310" y2="108" stroke="#ccc" />
           <line x1="10" y1="12" x2="10" y2="108" stroke="#ccc" />
           ${v.podioSeries.map((p, i) => `<polyline fill="none" stroke="${["#1f6f54", "#8aa89b", "#c9a227"][i]}" stroke-width="2" points="${polilinea(p.serie, v.totalVueltas)}" />`).join("")}
-          <text x="12" y="10" font-size="8" fill="#555">1.º</text>
-          <text x="12" y="118" font-size="8" fill="#555">20.º</text>
+          <text x="12" y="10" font-size="8" class="eje">1.º</text>
+          <text x="12" y="118" font-size="8" class="eje">20.º</text>
         </svg>
         <p class="nota-pie">Verde: ${esc(v.podioSeries[0].nombre)} · gris: ${esc(v.podioSeries[1].nombre)} · ocre: ${esc(v.podioSeries[2].nombre)}.
           El eje vertical es la posición (arriba, primero) y el horizontal, la vuelta.</p>
@@ -11405,14 +11400,14 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
     if (id === "ciclismo" && window.PANELES && window.PANELES.ciclismoCaso) return fichaCiclismo(window.PANELES.ciclismoCaso);
     // Proyecto con dato REAL (PVPC de REE); si faltara, cae al conjunto de práctica.
     const l = window.PANELES && (window.PANELES.luzReal || window.PANELES.luz);
-    if (id !== "finanzas" || !l) return `<div class="migas"><a href="#/">Inicio</a> › Proyectos de datos</div>
+    if ((id !== "finanzas" && id !== "pvpc-luz") || !l) return `<div class="migas"><a href="#/">Inicio</a> › Proyectos de datos</div>
       <h1>Proyecto no disponible</h1>
       <p class="nota-pie">Los proyectos con datos ejecutados están en <a href="#/paneles">el índice de paneles</a>.</p>`;
     const kpi = (rotulo, valor, detalle) => `<div class="panel-kpi"><div class="panel-kpi-rotulo">${esc(rotulo)}</div><div class="panel-kpi-valores"><strong>${esc(valor)}</strong><em>${esc(detalle)}</em></div></div>`;
     const barra = (rotulo, pct, texto, etiqueta) => `<li><span class="panel-barra-rotulo">${esc(rotulo)}</span><span class="panel-barra" style="--ancho:${Math.max(3, Math.round(pct))}%" role="img" aria-label="${esc(etiqueta)}"></span><strong>${esc(texto)}</strong></li>`;
     const maxHora = Math.max(...l.horasDia.map((h) => h.precio));
     const maxMes = Math.max(...l.meses.map((m) => m.precio));
-    return `<div class="migas"><a href="#/">Inicio</a> › <a href="#/paneles">Proyectos de datos</a> › Finanzas</div>
+    return `<div class="migas"><a href="#/">Inicio</a> › <a href="#/paneles">Proyectos de datos</a> › Precio de la luz (PVPC)</div>
       <h1>${esc(l.tituloCorto || l.titulo)}</h1>
       <p class="entradilla">Proyecto de datos ejecutado sobre ${l.filas} precios horarios: la pregunta, los datos, el proceso, el hallazgo y lo aprendido.</p>
 
@@ -11420,16 +11415,16 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
         <p>¿Cuánto pesa en la factura de la luz <strong>cuándo</strong> se gasta, y no solo cuánto? Si muevo el consumo a la hora más barata, ¿cuánto me ahorro al mes?</p></section>
 
       <section class="caso-seccion"><h2>2 · Los datos y su fuente</h2>
-        ${l.real ? `<p><strong>Datos reales.</strong> Precio horario del PVPC en España, primer trimestre de 2024, publicado por
+        ${l.real ? `<p><strong>Datos reales (REE).</strong> Precio horario del PVPC en España, primer trimestre de 2024, publicado por
           <a href="${esc(l.fuente.url + "?start_date=2024-01-01T00:00&end_date=2024-04-01T00:00&time_trunc=hour")}" rel="noopener">Red Eléctrica de España (apidatos.ree.es)</a>.
           Consultado el <strong>${esc(l.fuente.consultado)}</strong>; se citan los valores sin modificarlos. Licencia: datos públicos de REE.</p>` : ""}
         <ul class="lista-enlaces">
-          <li>${l.real ? `<a href="datos/datasets/precios-luz-2024.csv" download>precios-luz-2024.csv</a> — ${l.filas} filas: ${l.filas / 24} días de 24 horas.` : `<a href="datos/datasets/precios-luz.csv" download>precios-luz.csv</a> — ${l.filas} filas, ${l.columnas} columnas, ${l.horas} días completos de 24 horas.`}</li>
-          <li>Licencia <strong>CC0-1.0</strong>. <strong>Es un conjunto sintético</strong>, no una serie histórica: lo genera
+          <li>${l.real ? `<a href="datos/datasets/precios-luz-2024.csv" download>precios-luz-2024.csv</a> — 2.183 horas de enero a marzo, más la hora 0 del 1 de abril, 2.184 filas en total.` : `<a href="datos/datasets/precios-luz.csv" download>precios-luz.csv</a> — ${l.filas} filas, ${l.columnas} columnas, ${l.horas} días completos de 24 horas.`}</li>
+          ${l.real ? "" : `<li><strong>Conjunto de práctica sintético.</strong> Licencia <strong>CC0-1.0</strong>. <strong>Es un conjunto sintético</strong>, no una serie histórica: lo genera
             <code>datos/generar-datasets.mjs</code> con <strong>semilla 20261108</strong>, imitando el mercado diario español
             (dos picos al día y el mediodía solar hundiendo el precio). Sirve para aprender el método; para una decisión
-            real habría que usar los precios publicados por el operador del mercado.</li>
-          <li><a href="casos/finanzas.html">HTML autónomo de este proyecto</a>: los mismos datos y gráficas en un
+            real habría que usar los precios publicados por el operador del mercado.</li>`}
+          <li><a href="casos/pvpc-luz.html">HTML autónomo de este proyecto</a>: los mismos datos y gráficas en un
             fichero sin JavaScript, para enlazarlo o abrirlo sin conexión.</li>
           <li><a href="descargas/proyecto-finanzas.mjs" download>Descargar el proceso (<code>proyecto-finanzas.mjs</code>)</a>:
             lee este mismo CSV e imprime las cifras de abajo, paso a paso.</li>
@@ -11455,7 +11450,7 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
 
       <section class="caso-seccion"><h2>3 · El proceso, paso a paso</h2>
         <ol>
-          <li><strong>Cargar y validar.</strong> Se comprueba que hay ${l.filas} filas y que son ${l.real ? Math.round(l.filas / 24) : l.horas} días × 24 horas: si faltara una hora, las medias por hora del día estarían sesgadas.</li>
+          <li><strong>Cargar y validar.</strong> Se comprueba que hay ${l.real ? `2.183 horas de enero a marzo, más la hora 0 del 1 de abril, 2.184 filas en total` : `${l.filas} filas y que son ${l.horas} días × 24 horas`}: si faltara una hora, las medias por hora del día estarían sesgadas.</li>
           <li><strong>Agregar por mes y por hora.</strong> Dos agrupaciones distintas del mismo dato: una responde «¿qué mes es caro?» y otra «¿a qué hora es barato?».</li>
           <li><strong>Comparar media y mediana.</strong> ${l.precioMedio} frente a ${l.precioMediana} EUR/MWh: al parecerse, no hay unos pocos picos mandando en la media.</li>
           <li><strong>Simular la factura.</strong> ${l.kwhMes} kWh al mes al precio medio frente al mismo consumo a la hora más barata.</li>
@@ -11532,13 +11527,13 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
       const ha = Math.round(c.a * escala), hb = Math.round(c.b * escala);
       return `<g><rect x="${x}" y="${base - ha}" width="18" height="${ha}" fill="#1f6f54"><title>Curva ${c.curva} · A: ${c.a} km/h</title></rect>
         <rect x="${x + 20}" y="${base - hb}" width="18" height="${hb}" fill="#8aa89b"><title>Curva ${c.curva} · B: ${c.b} km/h</title></rect>
-        <text x="${x + 19}" y="${base + 12}" font-size="9" text-anchor="middle" fill="#555">C${c.curva}</text></g>`;
+        <text x="${x + 19}" y="${base + 12}" font-size="9" text-anchor="middle" class="eje">C${c.curva}</text></g>`;
     }).join("");
     const kpi = (rotulo, a_, b_) => `<div class="panel-kpi"><div class="panel-kpi-rotulo">${rotulo}</div><div class="panel-kpi-valores"><strong>${a_}</strong><span>vs</span><em>${b_}</em></div></div>`;
     return `<div class="migas"><a href="#/">Inicio</a> › Paneles</div>
       <h1>Paneles ejecutados</h1>
       <p class="entradilla">Cifras calculadas al compilar sobre el CSV del portal. Sin números escritos a mano y sin backend.</p>
-      <p class="nota-pie">Fichas de proyecto con pregunta, proceso y aprendizaje: <a href="#/caso/finanzas">La factura de la luz</a> · <a href="#/caso/f1">El Gran Premio de España 2024</a> · <a href="#/caso/futbol">El fútbol base de Salamanca</a> · <a href="#/caso/app">El embudo de una app</a> · <a href="#/caso/ventas">Las ventas de tres tiendas</a> · <a href="#/caso/churn">Quién se da de baja</a> · <a href="#/caso/credito">Quién no paga</a> · <a href="#/caso/fraude">Qué alarma compensa</a> · <a href="#/caso/tenis">Si existe la racha</a> · <a href="#/caso/texto">De qué habla un texto</a> · <a href="#/caso/sensores">Dónde está la avería</a> · <a href="#/caso/ciclismo">Qué perfil separa</a>.</p>
+      <p class="nota-pie">Fichas de proyecto con pregunta, proceso y aprendizaje: <a href="#/caso/pvpc-luz">La factura de la luz</a> · <a href="#/caso/f1">El Gran Premio de España 2024</a> · <a href="#/caso/futbol">El fútbol base de Salamanca</a> · <a href="#/caso/app">El embudo de una app</a> · <a href="#/caso/ventas">Las ventas de tres tiendas</a> · <a href="#/caso/churn">Quién se da de baja</a> · <a href="#/caso/credito">Quién no paga</a> · <a href="#/caso/fraude">Qué alarma compensa</a> · <a href="#/caso/tenis">Si existe la racha</a> · <a href="#/caso/texto">De qué habla un texto</a> · <a href="#/caso/sensores">Dónde está la avería</a> · <a href="#/caso/ciclismo">Qué perfil separa</a>.</p>
       <section class="panel" aria-labelledby="panel-f1-titulo">
         <h2 id="panel-f1-titulo">${esc(f.titulo)}</h2>
         <p class="nota-pie">${f.filas} filas · ${f.columnas} columnas · csv sha256 <code>${esc(f.sha256)}…</code> · calculado el ${esc(P_.generado)}</p>
@@ -11609,7 +11604,7 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
     // Cada nivel dice qué se aprende y qué hace falta antes: es lo que convierte una lista en
     // una entrada de academia. El texto es criterio editorial, no una cifra calculada.
     const niveles = [
-      ["basico", "Básico", ["básico"], "leer y escribir datos con SQL y pandas, y medir si un dato es fiable", "ninguno: se empieza aquí"],
+      ["basico", "Básico", ["básico"], "leer y escribir datos con SQL y pandas, y medir si un dato es fiable", "ninguno, se empieza aquí"],
       ["intermedio", "Intermedio", ["intermedio"], "plantear una pregunta, elegir el método y comprobarlo con datos reales", "el nivel básico"],
       ["avanzado", "Avanzado", ["avanzado", "experto"], "llevar un modelo a producción y defenderlo con evidencia", "el nivel intermedio"],
     ];

@@ -1,6 +1,6 @@
-// Proyecto de finanzas: la factura de la luz, paso a paso y reproducible.
+// Caso PVPC (antes «finanzas»): la factura de la luz, paso a paso y reproducible.
 //   node scripts/proyecto-finanzas.mjs [ruta-al-csv]
-// Imprime exactamente las cifras que enseña la ficha de #/caso/finanzas.
+// Imprime exactamente las cifras que enseña la ficha de #/caso/pvpc-luz.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 

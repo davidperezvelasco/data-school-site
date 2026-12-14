@@ -91,7 +91,7 @@
     const r = regresion(xs, ys);
     return {
       id: "L01",
-      titulo: "Unidades y ingresos",
+      titulo: "Unidades e ingresos",
       pregunta: "¿Cuánto suben los ingresos por cada unidad más?",
       x: "unidades", y: "ingresos",
       ...r,
@@ -436,7 +436,7 @@
 
   // Catálogo editorial compartido por la pantalla y el índice: rutas del portal, no títulos inferidos.
   const META = [
-    { id: "L01", titulo: "Unidades y ingresos", descripcion: "Regresión e intervalo de confianza entre unidades vendidas e ingresos.", rutas: ["core", "ds"], nivel: "básico", datos: "ventas-mensuales" },
+    { id: "L01", titulo: "Unidades e ingresos", descripcion: "Regresión e intervalo de confianza entre unidades vendidas e ingresos.", rutas: ["core", "ds"], nivel: "básico", datos: "ventas-mensuales" },
     { id: "L02", titulo: "Veteranos frente a nuevos", descripcion: "Comparar dos medias de satisfacción y su incertidumbre.", rutas: ["core", "ds"], nivel: "básico", datos: "encuestas-satisfaccion" },
     { id: "L03", titulo: "Quién se dará de baja", descripcion: "Clasificación, matriz de confusión y cambio de umbral para clientes.", rutas: ["ds"], nivel: "intermedio", datos: "clientes-churn" },
     { id: "L04", titulo: "Entrenar con una parte y medir con otra", descripcion: "Separar entrenamiento y prueba para observar el sobreajuste.", rutas: ["ds"], nivel: "intermedio", datos: "clientes-churn" },

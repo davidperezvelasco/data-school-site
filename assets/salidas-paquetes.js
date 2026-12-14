@@ -398,7 +398,7 @@ window.SALIDAS_PAQUETES = {
  },
  "P45": {
   "lineas": [
-   "== Puerta del proyecto P45 · RAG sobre el temario (corpus sintetico) ==",
+   "== Puerta del proyecto P45 · RAG sobre el temario (corpus sintético) ==",
    "OK    parámetros: top_k 3 · umbral 0.05 · fragmento <= 80 palabras",
    "OK    corpus: 120 filas · 5 columnas · 120 ids unicos",
    "OK    temas: datos 20 · energia 20 · f1 20 · finanzas 20 · futbol 20 · salud 20",
