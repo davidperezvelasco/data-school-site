@@ -2437,6 +2437,10 @@ button.boton, a.boton { display: inline-flex; align-items: center; justify-conte
 
 /* 4 · Filtros de proyectos: 16 px entre grupos y 44 px de botón. */
 .proyectos-filtros { gap: var(--e-4); }
+/* Los grupos viven en un <details>: su caja anonima (::details-content) se queda
+   con el gap del contenedor y no lo reparte entre los grupos, asi que la
+   separacion se pone con margen adyacente (los grupos siempre estan visibles). */
+.proyectos-filtros .proyectos-filtro + .proyectos-filtro { margin-top: var(--e-4); }
 .proyectos-filtro .boton { min-height: var(--toque); }
 
 /* 5 · Fila de proyecto: 16 px de relleno y ritmo 8 / 4 / 8 entre título, meta,
@@ -3272,7 +3276,7 @@ body.buscador-abierto { overflow: hidden; }
 .proyectos-paginacion { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; justify-content: center; margin: 1.2rem 0; }
 .proyectos-paginacion .boton { min-width: 44px; min-height: 44px; }
 @media (max-width: 640px) {
-  .proyecto-tarjeta { padding: .8rem; }
+  .proyecto-tarjeta { padding: 1rem .8rem; }
   .proyecto-tarjeta-acciones .boton { flex: 1 1 auto; text-align: center; }
 }
 
