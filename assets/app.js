@@ -8656,8 +8656,10 @@ const alDocumento = (tipo, fn, opciones) => {
 function marcarNavegacion(vista) {
   const mapa = {
     pendientes: ["#/pendientes"], plan: ["#/plan"], fase: ["#/plan"], ruta: ["#/plan"],
+    temario: ["#/temario"],
     proyectos: ["#/proyectos"], aprender: ["#/aprender"], ayuda: ["#/ayuda"], glosario: ["#/glosario"],
     progreso: ["#/progreso"], repaso: ["#/repaso"], buscar: ["#/buscar"],
+    rutas: ["#/rutas"], rutaBI: ["#/rutas"], rutaGuiada: ["#/rutas"],
   };
   const activos = mapa[vista] || [];
   $$("#barra-superior .barra-nav a, #barra-inferior a").forEach((a) => {
@@ -10044,10 +10046,10 @@ python verificar.py   # 14 comprobaciones, VERDE</code></pre></div>
   };
 
   vistas.portfolio = () => {
-    return `<div class="migas"><a href="#/">Inicio</a> › Porfolio</div>
+    return `<div class="migas"><a href="#/">Inicio</a> › Portfolio</div>
       <header class="cabecera-ejemplo">
-        <p class="rotulo-ejemplo">Porfolio de proyectos</p>
-        <h1>Porfolio</h1>
+        <p class="rotulo-ejemplo">Portfolio de proyectos</p>
+        <h1>Portfolio</h1>
         <p class="resumen-ficha">Cinco problemas resueltos con datos reales, código que se puede ejecutar y un resultado que se puede mirar. Cada uno dice qué se preguntó, qué se probó y dónde falla.</p>
       </header>
       <article class="articulo-ejemplo">
@@ -12060,7 +12062,7 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
         <p class="proyecto-tarjeta-herramientas">${herramientas.length ? herramientas.map((h) => esc(h)).join(" · ") : ""}</p>
         <p class="proyecto-tarjeta-acciones">
           <a class="boton primario" href="#/proyectos/${esc(p.id)}">Ver proyecto</a>
-          ${paq ? `<a class="enlace-descarga" href="paquetes/${esc(paq.archivo)}" download>Descargar código${Number.isFinite(Number(paq.bytes)) ? ` · ${Math.round(Number(paq.bytes) / 1024)} KB` : ""}</a>` : ""}
+          ${paq ? `<a class="enlace-descarga" href="paquetes/${esc(paq.archivo)}" download aria-label="Descargar el código de ${esc(p.tituloCorto || p.titulo)}">Descargar código${Number.isFinite(Number(paq.bytes)) ? ` · ${Math.round(Number(paq.bytes) / 1024)} KB` : ""}</a>` : ""}
         </p>
       </li>`;
     };
