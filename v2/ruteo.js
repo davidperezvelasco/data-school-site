@@ -16,13 +16,14 @@
     { ruta: "/proyectos/:id", v2: "proyecto-detalle", vista: "proyectos", css: "vistas/proyecto-detalle.css", titulo: "Proyecto" },
     { ruta: "/rutas", v2: "rutas", vista: "rutas", css: "vistas/rutas.css", titulo: "Rutas" },
     { ruta: "/casos", v2: "casos", vista: "no-encontrada", css: "vistas/casos.css", titulo: "Casos" },
-    { ruta: "/datasets", v2: "datasets", vista: "datasets", css: "vistas/datasets.css", titulo: "Datasets" },
+    { ruta: "/datasets", v2: "datasets", vista: "datasets", css: "vistas/datasets.css", titulo: "Datos para practicar" },
+    { ruta: "/datasets/:id", v2: "datasets", vista: "datasets", css: "vistas/datasets.css", titulo: "Datos para practicar" },
     { ruta: "/progreso", v2: "progreso", vista: "progreso", css: "vistas/progreso.css", titulo: "Progreso" },
     { ruta: "/buscar", v2: "buscar", vista: "buscar", css: "vistas/buscar.css", titulo: "Buscar" }
   ];
 
-  /* Lista de vistas v2 delegadas. Las cinco de la Ola 1 ya estan en produccion local. */
-  var ACTIVAS = (window.V2_ACTIVAS = window.V2_ACTIVAS || ["portada", "casos", "proyectos", "proyecto-detalle", "rutas"]);
+  /* Lista de vistas v2 delegadas: las cinco de la Ola 1 y las cinco de la Ola 2. */
+  var ACTIVAS = (window.V2_ACTIVAS = window.V2_ACTIVAS || ["portada", "temario", "leccion", "proyectos", "proyecto-detalle", "rutas", "casos", "datasets", "progreso", "buscar"]);
 
   /* Hash normalizado: sin '#', sin consulta y sin barra final. */
   function rutaDeHash(hash) {
@@ -65,5 +66,25 @@
     rutaDeHash: rutaDeHash,
     resolver: resolver,
     porVista: porVista
+  };
+})();
+
+(function () {
+  "use strict";
+  if (typeof window === "undefined" || window.V2_RUTAS) return;
+  window.V2_RUTAS = {
+    TRONCO_IDS: [
+      "como-estudiar", "entorno-python", "tipos-y-estructuras-python", "ficheros-y-encoding",
+      "numpy-fundamentos", "pandas-fundamentos", "notacion-matematica", "probabilidad-axiomas",
+      "medidas-de-centralidad", "medidas-de-dispersion", "sql-select-y-filtros", "sql-joins",
+      "sql-agregaciones-y-group-by", "train-val-test"
+    ],
+    ORDEN: ["analista-de-datos", "ingenieria-de-datos", "ciencia-de-datos", "ingenieria-de-ia"],
+    SALIDAS: {
+      "analista-de-datos": { nombre: "Analista de datos", rol: "analista-de-datos", cierre: "P66", ids: ["sql-subconsultas-y-cte", "pandas-agrupaciones-y-joins", "calidad-de-datos", "storytelling-con-datos", "visualizacion-honesta", "escribir-un-informe"] },
+      "ingenieria-de-datos": { nombre: "Ingenier\u00eda de datos", rol: "ingeniero-de-datos", cierre: "P47", ids: ["calidad-de-datos", "sql-modelado-y-normalizacion", "oltp-vs-olap", "modelado-dimensional", "etl-vs-elt", "contratos-de-datos", "orquestacion-y-dag", "apis-y-peticiones-http", "idempotencia-y-reintentos"] },
+      "ciencia-de-datos": { nombre: "Ciencia de datos", rol: "cientifico-de-datos", cierre: "P37", ids: ["probabilidad-condicional", "missing-data", "imputacion-de-datos", "covarianza-y-correlacion", "regresion-lineal", "matriz-de-confusion", "metricas-de-clasificacion", "validacion-cruzada", "fuga-de-datos", "pipelines-de-ml"] },
+      "ingenieria-de-ia": { nombre: "Ingenier\u00eda de IA", rol: "ingeniero-de-ia", cierre: "P45", ids: ["embeddings", "tokenizacion", "como-funciona-un-llm", "prompting", "ventanas-de-contexto", "structured-output", "rag-arquitectura", "alucinaciones-y-limites"] }
+    }
   };
 })();

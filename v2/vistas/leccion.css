@@ -1,8 +1,18 @@
-/* Vista: leccion (`#/c/:id`) — CONTRATO CONGELADO (andamiaje; Ola 2 la rellena).
-   Objetivo (ap. 4): leer, probar y comprobar. Boton "Ejecutar en navegador"
-   en bloques SQL y Python; navegacion anterior/siguiente sin h2.
-   Solo var(--*) de tokens.css. */
-.leccion-cuerpo { background: var(--fondo); color: var(--texto); font-size: var(--t-base); }
-.leccion-codigo { font-family: var(--mono); background: var(--fondo-suave); border: 1px solid var(--borde); border-radius: var(--radio); }
-.leccion-ejecutar { border: 1px solid var(--borde-control); border-radius: var(--radio); }
-.leccion-nav { color: var(--texto-suave); }
+/* Vista: leccion (`#/c/:id`). Reutiliza las clases de ficha globales; aquí solo
+   ajustes propios del contenedor v2. Solo var(--*) de tokens.css. */
+.v2-leccion { background: var(--fondo); color: var(--texto); }
+.v2-leccion .ficha-cuerpo > .indice-ficha details > summary { cursor: pointer; }
+.v2-leccion .indice-ficha details > summary { min-height: 44px; display: flex; align-items: center; }
+.v2-leccion .ficha-meta-cuerpo .etiquetas { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .5rem; }
+.v2-leccion .pastilla { background: var(--fondo-suave); border: 1px solid var(--borde); border-radius: var(--radio-full); padding: .1rem .6rem; font-size: var(--t-xs); color: var(--texto-suave); }
+.v2-leccion .acciones-concepto .boton.activo { background: var(--acento); color: var(--fondo); border-color: var(--acento); }
+.v2-leccion .nota-pie { color: var(--texto-suave); font-size: var(--t-xs); }
+.v2-leccion .estado-error { padding: 1rem 0; }
+.bloque-python-invocar { margin-top: .4rem; }
+.bloque-python { margin-top: .75rem; padding: .85rem; border: 1px solid var(--borde); border-radius: var(--radio); background: var(--fondo-panel); display: grid; gap: .5rem; }
+.bloque-python-aviso { margin: 0; color: var(--texto-suave); font-size: var(--t-xs); }
+.bloque-python-etiqueta { font-weight: 600; }
+.bloque-python-editor { width: 100%; min-height: 10rem; font-family: var(--mono); font-size: var(--t-sm); padding: .6rem; border: 1px solid var(--borde-control); border-radius: var(--radio); background: var(--fondo-suave); color: var(--texto); }
+.bloque-python-acciones { margin: 0; }
+.bloque-python-estado { margin: 0; color: var(--texto-suave); font-size: var(--t-xs); }
+.bloque-python-salida { margin: 0; padding: .6rem; background: var(--fondo-suave); border: 1px solid var(--borde); border-radius: var(--radio); font-family: var(--mono); font-size: var(--t-xs); white-space: pre-wrap; overflow-x: auto; }

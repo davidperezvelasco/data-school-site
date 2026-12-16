@@ -1,5 +1,12 @@
-/* Vista: buscar (`#/buscar`) — CONTRATO CONGELADO (andamiaje; Ola 2 la rellena).
-   Objetivo (ap. 4): encontrar. Resultados agrupados; indice cargado SOLO
-   al enfocar el buscador (nunca en carga inicial). Solo var(--*) de tokens.css. */
-.buscar-campo { border: 1px solid var(--borde-control); border-radius: var(--radio); background: var(--fondo-panel); }
-.buscar-grupos { background: var(--fondo); color: var(--texto); }
+/* Vista: buscar (`#/buscar`). El indice se carga solo al enfocar. Solo var(--*) de tokens.css. */
+.v2-buscar { background: var(--fondo); color: var(--texto); }
+.buscar-etiqueta { font-weight: 600; margin-bottom: .35rem; }
+.buscar-campo { display: block; width: 100%; max-width: 36rem; min-height: 44px; padding: .6rem .8rem; border: 1px solid var(--borde-control); border-radius: var(--radio); background: var(--fondo-panel); color: var(--texto); font: inherit; }
+.buscar-grupos { background: transparent; color: var(--texto); margin-top: 1rem; }
+.buscar-grupo { margin-top: 1.5rem; }
+.buscar-grupo h2 { font-size: var(--t-lg); margin-bottom: .5rem; }
+.buscar-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.buscar-lista li { background: var(--fondo-panel); border: 1px solid var(--borde); border-radius: var(--radio); padding: .75rem .85rem; }
+.buscar-lista a { font-weight: 600; color: var(--acento); }
+.buscar-lista p { margin: .2rem 0 0; }
+.buscar-vacio { padding: .75rem 0; }

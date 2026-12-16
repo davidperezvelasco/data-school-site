@@ -8992,7 +8992,7 @@ se ejecuta:   FROM -&gt; WHERE -&gt; GROUP BY -&gt; HAVING -&gt; SELECT -&gt; OR
 2  | Luis    |   80.00 | 2024-01-06 | NULL
 3  | Ana     |  200.00 | 2024-01-06 | Madrid
 4  | Marta   |    NULL | 2024-01-07 | Sevilla
-5  | Luis    |   45.25 | 2024-01-08 | NULL</code></pre></div>
+5  | Luis    |   45.25 | 2024-01-06 | NULL</code></pre></div>
 <p>Consultas de una en una:</p>
 <ul><li><code>WHERE importe &gt; 100</code> → filas 1 y 3. <strong>La fila 4 no entra</strong>, porque <code>NULL &gt; 100</code> es desconocido, no verdadero.</li><li><code>WHERE importe &lt;= 100</code> → filas 2 y 5. La fila 4 tampoco entra: desconocido no es falso, pero <code>WHERE</code> solo deja pasar lo verdadero. La fila 4 es invisible para las dos consultas.</li><li><code>WHERE ciudad IS NULL</code> → filas 2 y 5.</li><li><code>ORDER BY importe DESC</code> → 3 (200,00), 1 (120,50), 2 (80,00) y 5 (45,25). Y aquí está el detalle que cambia entre motores: <strong>dónde cae la fila 4</strong>. En PostgreSQL, un <code>NULL</code> es «más grande» que cualquier valor, así que con <code>ASC</code> aparece al final y con <code>DESC</code> al principio. En SQLite y en DuckDB es al revés: los nulos se colocan al final también en <code>DESC</code>. No lo dejes a la suerte: escribe <code>NULLS LAST</code> y el resultado será el mismo en todos los motores.</li><li><code>SELECT count(*) FROM pedidos</code> → 5. <code>SELECT count(importe) FROM pedidos</code> → <strong>4</strong>, porque <code>count(columna)</code> no cuenta los nulos.</li><li><code>SELECT sum(importe) FROM pedidos</code> → 445,75. La fila nula no suma cero: simplemente no cuenta, y la media (<code>avg</code>) divide entre 4, no entre 5.</li></ul>
 <p>Ese último detalle es el error de cálculo más común en informes: la media de una columna con nulos es la media de los que hay, no la de todos. Si de verdad quieres contar el nulo como cero, se escribe <code>avg(coalesce(importe, 0))</code> <strong>a propósito y sabiendo qué significa</strong>.</p>
@@ -9004,7 +9004,7 @@ INSERT INTO pedidos VALUES
   (2, 'Luis',   80.00, DATE '2024-01-06', NULL),
   (3, 'Ana',   200.00, DATE '2024-01-06', 'Madrid'),
   (4, 'Marta',   NULL, DATE '2024-01-07', 'Sevilla'),
-  (5, 'Luis',    45.25, DATE '2024-01-08', NULL);
+  (5, 'Luis',    45.25, DATE '2024-01-06', NULL);
 
 -- El filtro deja fuera los nulos: desconocido no es verdadero.
 SELECT id, cliente, importe
@@ -9031,7 +9031,7 @@ INSERT INTO pedidos VALUES
   (2, 'Luis',   80.00, DATE '2024-01-06', NULL),
   (3, 'Ana',   200.00, DATE '2024-01-06', 'Madrid'),
   (4, 'Marta',   NULL, DATE '2024-01-07', 'Sevilla'),
-  (5, 'Luis',    45.25, DATE '2024-01-08', NULL);
+  (5, 'Luis',    45.25, DATE '2024-01-06', NULL);
 
 -- Varias condiciones: el parentesis cambia el resultado, no es decorativo.
 SELECT id, ciudad, importe
@@ -9055,7 +9055,7 @@ SELECT id, importe FROM pedidos ORDER BY importe DESC NULLS LAST;</code></pre></
 INSERT INTO pedidos VALUES
   (1, DATE '2024-01-05', 120.50), (2, DATE '2024-01-06', 80.00),
   (3, DATE '2024-01-06', 200.00), (4, DATE '2024-01-07', NULL),
-  (5, DATE '2024-01-08', 45.25);
+  (5, DATE '2024-01-06', 45.25);
 
 -- Fechas y tipos: se comparan con el tipo correcto, no con una cadena.
 SELECT fecha, count(*) AS pedidos, round(sum(importe), 2) AS total

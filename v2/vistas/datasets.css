@@ -1,5 +1,15 @@
-/* Vista: datasets (`#/datasets`) — CONTRATO CONGELADO (andamiaje; Ola 2 la rellena).
-   Objetivo (ap. 4): usar los datos. Vista previa de 5 filas, diccionario
-   de columnas, "Consultar en SQL". Solo var(--*) de tokens.css. */
-.datasets-vista-previa { font-family: var(--mono); background: var(--fondo-suave); border: 1px solid var(--borde); border-radius: var(--radio); }
+/* Vista: datasets (`#/datasets` y `#/datasets/:id`). Solo var(--*) de tokens.css. */
+.v2-datasets { background: var(--fondo); color: var(--texto); }
+.datasets-catalogo { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1rem; margin-top: 1.25rem; }
+.datasets-tarjeta { background: var(--fondo-panel); border: 1px solid var(--borde); border-radius: var(--radio); padding: 1rem; display: flex; flex-direction: column; gap: .4rem; }
+.datasets-tarjeta h2 { margin: 0; font-size: var(--t-lg); }
+.datasets-tarjeta h2 a { color: var(--texto); }
+.datasets-tarjeta p { margin: 0; }
+.datasets-tarjeta-meta { font-family: var(--mono); font-size: var(--t-xs); color: var(--texto-suave); }
+.datasets-tarjeta-pie { color: var(--texto-suave); font-size: var(--t-xs); }
+.datasets-tarjeta .acciones-fila { margin-top: auto; padding-top: .5rem; }
+.datasets-vista-previa { font-family: var(--mono); background: var(--fondo-suave); border: 1px solid var(--borde); border-radius: var(--radio); font-size: var(--t-xs); }
+.datasets-vista-previa caption { text-align: left; padding: .5rem .6rem; color: var(--texto-suave); font-family: var(--sans); }
 .datasets-diccionario { background: var(--fondo-panel); color: var(--texto); }
+.v2-datasets section { margin-top: 1.5rem; }
+.v2-datasets .tabla { overflow-x: auto; }

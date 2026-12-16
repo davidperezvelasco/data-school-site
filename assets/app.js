@@ -8002,7 +8002,7 @@
     }
   }
 
-  try { window.DataSchoolUI = { ...(window.DataSchoolUI || {}), prepararMedidasUI }; } catch (e) { /* sin ventana */ }
+  try { window.DataSchoolUI = { ...(window.DataSchoolUI || {}), prepararMedidasUI, cargarBloqueSql }; } catch (e) { /* sin ventana */ }
 
   function rutaActual() {
     let h = (location.hash || "#/").replace(/^#\/?/, "");

@@ -1,6 +1,14 @@
-/* Vista: progreso (`#/progreso`) — CONTRATO CONGELADO (andamiaje; Ola 2 la rellena).
-   Objetivo (ap. 4): saber que llevas. Avance por tronco y salida, exportar
-   e importar (perfil local, D4); sin restos de otros proyectos. Estado ficticio
-   siempre rotulado "Datos de ejemplo". Solo var(--*) de tokens.css. */
-.progreso-avance { background: var(--fondo-panel); border: 1px solid var(--borde); border-radius: var(--radio); }
-.progreso-acciones { border: 1px solid var(--borde-control); border-radius: var(--radio); }
+/* Vista: progreso (`#/progreso`). Solo var(--*) de tokens.css. */
+.v2-progreso { background: var(--fondo); color: var(--texto); }
+.v2-progreso section { margin-top: 1.75rem; }
+.progreso-resumen { background: var(--fondo-panel); border: 1px solid var(--borde); border-radius: var(--radio); padding: 1rem; }
+.progreso-rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: .85rem; margin-top: .75rem; }
+.progreso-avance { background: var(--fondo-panel); border: 1px solid var(--borde); border-radius: var(--radio); padding: .9rem; }
+.progreso-avance h2 { margin: 0 0 .35rem; font-size: var(--t-lg); }
+.progreso-avance p { margin: .25rem 0; }
+.progreso-cifra { font-size: var(--t-sm); }
+.progreso-barra { height: .6rem; background: var(--fondo-suave); border-radius: var(--radio-full); overflow: hidden; border: 1px solid var(--borde); margin: .5rem 0; }
+.progreso-barra span { display: block; height: 100%; background: var(--acento); }
+.progreso-acciones { border: 1px solid var(--borde-control); border-radius: var(--radio); padding: 1rem; background: var(--fondo-panel); }
+.visualmente-oculto { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.v2-progreso label.boton { cursor: pointer; }

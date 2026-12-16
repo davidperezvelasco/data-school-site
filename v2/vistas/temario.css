@@ -1,6 +1,47 @@
-/* Vista: temario (`#/temario`) — CONTRATO CONGELADO (andamiaje; Ola 2 la rellena).
-   Objetivo (ap. 4): entrar por nivel. Tres columnas (basico, intermedio,
-   avanzado); el arbol de fases, secundario. Solo var(--*) de tokens.css. */
-.temario-columnas { background: var(--fondo); color: var(--texto); }
-.temario-columna { background: var(--fondo-panel); border: 1px solid var(--borde); border-radius: var(--radio); }
-.temario-fases { color: var(--texto-suave); }
+/* Vista: temario (`#/temario`). Entrada por nivel, fases secundarias y lista
+   filtrable. Solo var(--*) de tokens.css. */
+.v2-temario { background: var(--fondo); color: var(--texto); }
+.temario-lead { color: var(--texto-suave); max-width: 62ch; }
+.temario-columnas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 1.5rem 0; background: transparent; }
+.temario-columna { background: var(--fondo-panel); border: 1px solid var(--borde); border-radius: var(--radio); padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
+.temario-columna h2 { margin: 0; font-size: var(--t-lg); }
+.temario-columna p { margin: 0; }
+.temario-cuenta { color: var(--texto-suave); font-size: var(--t-xs); }
+.temario-cuenta strong { color: var(--texto); font-size: var(--t-lg); }
+.temario-experto { color: var(--texto-suave); font-size: var(--t-xs); }
+.temario-ver-nivel { align-self: flex-start; margin-top: auto; }
+.temario-rutas-linea { color: var(--texto-suave); margin: .5rem 0 1rem; }
+.temario-fases { color: var(--texto-suave); border-top: 1px solid var(--borde); border-bottom: 1px solid var(--borde); padding: .5rem 0; margin: 1rem 0; }
+.temario-fases > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--texto); }
+.temario-fase { margin: .35rem 0; }
+.temario-fase > summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; }
+.temario-fase-lista { margin: .25rem 0 .75rem 1.25rem; padding: 0; display: grid; gap: .3rem; }
+.temario-fase-lista a { color: var(--acento); }
+.temario-catalogo { margin-top: 1.5rem; }
+.temario-herramientas { display: grid; gap: .5rem; margin: 1rem 0; }
+.temario-busqueda-label, .buscar-etiqueta { font-weight: 600; display: block; }
+.temario-herramientas input[type="search"] { width: 100%; max-width: 32rem; min-height: 44px; padding: .5rem .7rem; border: 1px solid var(--borde-control); border-radius: var(--radio); background: var(--fondo-panel); color: var(--texto); font: inherit; }
+.temario-filtros { display: grid; gap: .5rem; }
+.temario-filtro { border: 0; padding: 0; margin: 0; }
+.temario-filtro legend { font-weight: 600; margin-bottom: .3rem; }
+.temario-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.temario-chips input { position: absolute; opacity: 0; pointer-events: none; }
+.temario-chips label { display: inline-flex; align-items: center; min-height: 40px; padding: .25rem .75rem; border: 1px solid var(--borde-control); border-radius: var(--radio-full); background: var(--fondo-panel); cursor: pointer; font-size: var(--t-sm); }
+.temario-chips input:checked + label { background: var(--acento); color: var(--fondo); border-color: var(--acento); }
+.temario-chips input:focus-visible + label { outline: 2px solid var(--acento); outline-offset: 2px; }
+.temario-resumen { color: var(--texto-suave); font-size: var(--t-xs); }
+.temario-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: .75rem; }
+.temario-tarjeta { background: var(--fondo-panel); border: 1px solid var(--borde); border-radius: var(--radio); padding: .85rem; }
+.temario-tarjeta h3 { margin: .15rem 0 .35rem; font-size: var(--t-base); }
+.temario-tarjeta h3 a { color: var(--texto); }
+.temario-tarjeta-fase { margin: 0; color: var(--texto-suave); font-size: var(--t-xs); font-family: var(--mono); }
+.temario-tarjeta-resumen { margin: 0 0 .5rem; color: var(--texto-suave); font-size: var(--t-sm); }
+.temario-tarjeta-chips { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0; }
+.temario-chip { display: inline-block; padding: .1rem .5rem; border-radius: var(--radio-full); background: var(--fondo-suave); border: 1px solid var(--borde); font-size: var(--t-xs); color: var(--texto-suave); }
+.temario-chip-sin-codigo { border-style: dashed; }
+.temario-vacio { padding: 1rem; }
+.temario-paginacion { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-top: 1rem; }
+.temario-pagina-info { color: var(--texto-suave); font-size: var(--t-xs); }
+@media (max-width: 760px) {
+  .temario-columnas { grid-template-columns: minmax(0, 1fr); }
+}
