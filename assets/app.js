@@ -143,6 +143,10 @@
   };
   // T19 · Copia del borrador que sobrevive al cierre de la pestaña (ver leerSesion/escribirSesion).
   const CLAVE_BORRADOR = claveDe("aprender.v1.borrador");
+  // Registro interno de entregas de Repaso diferido, separado del borrador recuperable y fuera
+  // de las seis claves de estudio exportables. Cada borrador tiene un id estable y solo puede
+  // entregarse una vez por perfil.
+  const CLAVE_ENTREGAS = claveDe("aprender.v1.entregas");
   const CLAVES = {
     progreso: claveDe("aprender.v1.progreso"),
     srs: claveDe("aprender.v1.srs"),
@@ -2551,6 +2555,44 @@
   // claves que el portal usa de verdad leyendo del codigo el nombre que aparece junto a
   // `sessionStorage.getItem/setItem`, y con una constante en medio ese cruce no veria nada y los
   // textos legales podrian quedarse mintiendo sin que la comprobacion se enterara.
+  const nuevoIdSesion = () => {
+    try {
+      if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") return globalThis.crypto.randomUUID();
+    } catch { /* sin crypto */ }
+    return "s" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+  };
+  const leerBorradorCompartido = () => {
+    try {
+      const bruto = localStorage.getItem(CLAVE_BORRADOR);
+      return bruto ? JSON.parse(bruto) : null;
+    } catch { return null; }
+  };
+  const leerEntregas = () => {
+    try {
+      const bruto = localStorage.getItem(CLAVE_ENTREGAS);
+      const mapa = bruto ? JSON.parse(bruto) : null;
+      return mapa && typeof mapa === "object" && !Array.isArray(mapa) ? mapa : {};
+    } catch { return {}; }
+  };
+  const registrarEntrega = (id, datos) => {
+    if (!id) return false;
+    try {
+      const mapa = leerEntregas();
+      mapa[id] = { ...datos, momento: Date.now() };
+      const ids = Object.keys(mapa).sort((a, b) => (Number(mapa[a].momento) || 0) - (Number(mapa[b].momento) || 0));
+      while (ids.length > 50) delete mapa[ids.shift()];
+      localStorage.setItem(CLAVE_ENTREGAS, JSON.stringify(mapa));
+      return true;
+    } catch { return false; }
+  };
+  const conBloqueoSesion = (fn) => {
+    try {
+      if (globalThis.navigator && navigator.locks && typeof navigator.locks.request === "function") {
+        return navigator.locks.request("aprender.v1.entrega" + sufijoPerfil, () => fn());
+      }
+    } catch { /* usar el camino síncrono */ }
+    return Promise.resolve().then(fn);
+  };
   const leerSesion = () => {
     let pestaña = null, copia = null;
     try { pestaña = JSON.parse(sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil)); } catch { /* probar copia */ }
@@ -2563,8 +2605,12 @@
   };
   const escribirSesion = (valor) => {
     try {
-    const guardadoEn = Math.max(Date.now(), (Number(leerSesion()?.guardadoEn) || 0) + 1);
-    const borrador = { ...valor, guardadoEn };
+    const previo = leerSesion();
+    const id = valor && typeof valor.id === "string" && valor.id
+      ? valor.id
+      : (previo && typeof previo.id === "string" && previo.id ? previo.id : nuevoIdSesion());
+    const guardadoEn = Math.max(Date.now(), (Number(previo?.guardadoEn) || 0) + 1);
+    const borrador = { ...valor, id, guardadoEn };
     sessionStorage.setItem("aprender.v1.sesion" + sufijoPerfil, JSON.stringify(borrador));
     // La copia es lo que hace que el borrador sobreviva a cerrar la pestaña.
     escribir(CLAVE_BORRADOR, borrador);
@@ -2572,6 +2618,23 @@
     catch { sesionFalla = true; return false; }
   };
   const borrarSesion = () => { try { sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil); try { localStorage.removeItem(CLAVE_BORRADOR); } catch { /* sin almacén */ } } catch { sesionFalla = true; } };
+  // Limpia solo el borrador de ESTA sesión: si otra pestaña ya abrió una sesión legítima nueva,
+  // su borrador no se toca al descartar una vista antigua.
+  const limpiarSesionRepaso = (id) => {
+    try {
+      const bruto = sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil);
+      const propia = bruto ? JSON.parse(bruto) : null;
+      if (!propia || !id || !propia.id || propia.id === id) sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil);
+    } catch { try { sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil); } catch { /* sin almacén */ } }
+    const actual = leerBorradorCompartido();
+    const coincide = actual && (
+      (id && (!actual.id || actual.id === id))
+      || (!id && (actual.entregado === true || !actual.id))
+    );
+    if (coincide) {
+      try { localStorage.removeItem(CLAVE_BORRADOR); } catch { /* sin almacén */ }
+    }
+  };
 
   // El modo de respuesta de la sesion, con su rotulo y su explicacion en el mismo sitio, por el
   // mismo motivo que `ROTULO_CUAL_CUENTA`: son la misma decision contada dos veces, una para el
@@ -5534,8 +5597,9 @@
           <span class="modo-frase">${esc(ROTULO_MODO[m].frase)}</span></button>`).join("")}
       </div>
       <p class="nota-pie" id="modo-ayuda">${esc(ROTULO_MODO[modo].ayuda)}</p>
-      <p class="nota-pie">El modo se recuerda para la próxima vez y se puede cambiar siempre, incluso con la
-      sesión empezada: no cierra nada. La seguridad declarada —decir cuánto te fiabas de tu respuesta— se
+      <p class="nota-pie">El modo se recuerda para la próxima vez y se puede cambiar siempre. Si hay
+      respuestas sin entregar en el modo diferido, cambiarlo pide confirmación y las descarta; si no
+      hay pendientes, no cierra nada. La seguridad declarada —decir cuánto te fiabas de tu respuesta— se
       enciende en <a href="#/progreso">Mi progreso</a>, y por defecto está apagada.</p>
       <div class="selector-modo" id="selector-seguridad" role="group" aria-label="Seguridad declarada">
         <button type="button" class="boton modo-boton${seguridadPedida(pref) ? " activo" : ""}" data-seguridad-declarada="si" aria-pressed="${seguridadPedida(pref) ? "true" : "false"}">
@@ -7353,7 +7417,7 @@
     if (modoDe(pref) === "diferida") {
       const g = revisarSesionGuardada([...vencidas, ...nuevas].slice(0, topeCola()));
       ultimaRevision = g;
-      if (g.estado === "encontrada" && typeof g.sesion.entregado === "boolean") {
+      if (g.estado === "encontrada") {
         colaRepaso = Array.isArray(g.sesion.cola) ? g.sesion.cola : [];
         return;
       }
@@ -7376,6 +7440,15 @@
   function revisarSesionGuardada(cola) {
     const guardada = leerSesion();
     if (guardada && typeof guardada === "object" && !Array.isArray(guardada) && typeof guardada.modo === "string") {
+      const idGuardado = typeof guardada.id === "string" ? guardada.id : "";
+      const yaEntregada = guardada.entregado === true || (idGuardado && Object.prototype.hasOwnProperty.call(leerEntregas(), idGuardado));
+      // Un registro entregado (también de versiones anteriores) no es trabajo pendiente: se retira
+      // y la cola se recompone con el progreso actual. Así una copia restaurada no reabre un
+      // examen ya cerrado ni deja la vista bloqueada sobre preguntas nuevas.
+      if (yaEntregada) {
+        limpiarSesionRepaso(idGuardado);
+        return { estado: "ninguna" };
+      }
       if (guardada.huella !== huellaCola(cola)) {
         borrarSesion();
         return { estado: "descartada", motivo: "La sesión guardada era de otra lista de preguntas (el temario o tu repaso han cambiado), así que se ha descartado. No se ha borrado nada de tu progreso: lo que hayas respondido sigue en tu historial." };
@@ -7426,6 +7499,18 @@
     let marcas = marcasDe();
     let respuestas = {};
     let entregado = false;
+    let avisoContinuada = guardada.estado === "encontrada";
+    const motivoDescartada = guardada.estado === "descartada" ? (guardada.motivo || "") : "";
+    // Identidad estable del borrador compartido y control de vigencia para no resucitar un examen
+    // entregado ni pisar una sesion nueva desde una pestana vieja.
+    let draftId = guardada.estado === "encontrada"
+      ? (typeof guardada.sesion.id === "string" && guardada.sesion.id ? guardada.sesion.id : nuevoIdSesion())
+      : null;
+    let draftExistente = guardada.estado === "encontrada";
+    let sesionObsoleta = false;
+    let entregando = false;
+    let mensajeNoVigente = "";
+    let resultadoAjeno = null;
 
     // Lo que se puede continuar de una sesion anterior, sin volver a mirarlo: la composicion de la
     // cola ya lo ha decidido, para que la vista y la sesion no puedan contar cosas distintas.
@@ -7433,15 +7518,42 @@
       respuestas = guardada.sesion.respuestas && typeof guardada.sesion.respuestas === "object" && !Array.isArray(guardada.sesion.respuestas) ? guardada.sesion.respuestas : {};
       marcas = guardada.sesion.marcas && typeof guardada.sesion.marcas === "object" && !Array.isArray(guardada.sesion.marcas) ? guardada.sesion.marcas : marcas;
       i = Math.min(Math.max(0, Number(guardada.sesion.i) || 0), colaSesion.length);
-      entregado = guardada.sesion.entregado === true;
+      entregado = false;
     }
 
     const guardar = () => {
       if (modo !== "diferida") return true;
-      return escribirSesion({ modo, huella: huellaCola(colaSesion), cola: colaSesion, respuestas, marcas, i, entregado, empezada: Date.now() });
+      if (sesionObsoleta) return false;
+      if (!draftId) draftId = nuevoIdSesion();
+      const actual = leerBorradorCompartido();
+      if (actual && typeof actual === "object" && !Array.isArray(actual)) {
+        if (actual.entregado === true) { sesionObsoleta = true; return false; }
+        if (typeof actual.id === "string" && actual.id && actual.id !== draftId) { sesionObsoleta = true; return false; }
+      } else if (draftExistente) {
+        sesionObsoleta = true;
+        return false;
+      }
+      const ok = escribirSesion({ id: draftId, modo, huella: huellaCola(colaSesion), cola: colaSesion, respuestas, marcas, i, entregado: false, empezada: Date.now() });
+      if (ok) draftExistente = true;
+      return ok;
     };
 
+    function pintarSesionNoVigente(mensaje) {
+      mensajeNoVigente = mensaje;
+      entregado = true;
+      const resumen = resultadoAjeno
+        ? `<p id="repaso-resumen">${resultadoAjeno.respondidas} de ${resultadoAjeno.total} respondidas · ${resultadoAjeno.aciertos} ${resultadoAjeno.aciertos === 1 ? "correcta" : "correctas"}.</p>`
+        : "";
+      zona.innerHTML = `<div class="tarjeta-repaso" id="repaso-entregado" data-modo="${esc(modo)}">
+        <h2 style="margin-top:0">Examen ya entregado</h2>
+        <p id="repaso-ya-entregado">${esc(mensaje)}</p>
+        ${resumen}
+        <p><a class="boton primario" href="#/">Volver al inicio</a> <a class="boton" href="#/progreso">Ver progreso</a></p></div>`;
+      actualizarLateral();
+    }
+
     function pintar() {
+      if (mensajeNoVigente) return pintarSesionNoVigente(mensajeNoVigente);
       const barra = $("#barra-repaso");
       if (barra) barra.style.width = `${Math.round(((entregado ? colaSesion.length : i) / Math.max(1, colaSesion.length)) * 100)}%`;
       // Llegar al final de la cola en inmediata o interactiva es entregar: no hay un boton aparte
@@ -7460,49 +7572,86 @@
     // antes de entregar, que es justo lo que el modo permite hacer. El caso 3 de
     // `_comprobar-quiz.mjs` cuenta exactamente esto.
     function cerrarSesion() {
-      if (entregado) return;
+      if (entregado || modo === "diferida") return;
       entregado = true;
-      if (modo === "diferida") {
-        for (const clave of colaSesion) {
-          const r = respuestas[clave];
-          if (!r || typeof r !== "object") continue;
-          // Hasta aqui `correcta` era `null` —una respuesta a ciegas no esta corregida—, y aqui se
-          // corrige: es el unico momento en que se compara con la solucion. Sin esta linea, todas
-          // las respuestas seguian «sin corregir» al entregar, el resumen decia «0 de 20 respondidas»
-          // con veinte respuestas delante y el repaso no se programaba. Un modo examen que borra lo
-          // que se ha respondido es peor que no tenerlo.
-          const q = contenidoDe(clave.split("#")[0])?.quizzes?.[Number(clave.split("#")[1])];
-          if (!q) continue;
-          r.correcta = r.elegida === q.a;
-          // El intento se apunta AQUI, no al pulsar: hasta que no se entrega no hay intento, solo
-          // una respuesta a medias que todavia se puede cambiar.
-          apuntarIntento(clave, { elegida: r.elegida, correcta: r.correcta, seguro: r.seguro, segundos: r.segundos });
-          if (r.correcta) aciertosSesion++;
-          const p = puntuar(intentosDe(intentos, clave), criterioCuenta(pref));
-          if (p.mostrada !== null) notasSesion.push(p.mostrada);
-          programar(clave, r.correcta, r.seguro);
-          r.programada = true;
-        }
-        borrarSesion();
-      } else {
-        // En inmediata e interactiva el intento ya se apunto al responder: cerrar la sesion solo
-        // calcula el resumen. Volver a apuntar aqui duplicaba cada respuesta y volvia a programar
-        // la tarjeta. Las respuestas cuya seguridad quedo sin declarar se programan una vez con la
-        // calidad por defecto; las ya programadas no se tocan.
-        for (const clave of colaSesion) {
-          const r = respuestas[clave];
-          if (!r || typeof r !== "object" || !respondida(r) || r.programada) continue;
-          programar(clave, r.correcta === true, r.seguro ?? null);
-          r.programada = true;
-        }
-        for (const clave of colaSesion) {
-          const r = respuestas[clave];
-          if (!r || !respondida(r)) continue;
-          const p = puntuar(intentosDe(intentos, clave), criterioCuenta(pref));
-          if (p.mostrada !== null) notasSesion.push(p.mostrada);
-        }
+      // En inmediata e interactiva el intento ya se apunto al responder: cerrar la sesion solo
+      // calcula el resumen. Volver a apuntar aqui duplicaba cada respuesta y volvia a programar
+      // la tarjeta. Las respuestas cuya seguridad quedo sin declarar se programan una vez con la
+      // calidad por defecto; las ya programadas no se tocan.
+      for (const clave of colaSesion) {
+        const r = respuestas[clave];
+        if (!r || typeof r !== "object" || !respondida(r) || r.programada) continue;
+        programar(clave, r.correcta === true, r.seguro ?? null);
+        r.programada = true;
       }
-      guardar();
+      for (const clave of colaSesion) {
+        const r = respuestas[clave];
+        if (!r || !respondida(r)) continue;
+        const p = puntuar(intentosDe(intentos, clave), criterioCuenta(pref));
+        if (p.mostrada !== null) notasSesion.push(p.mostrada);
+      }
+    }
+
+    async function entregarDiferida() {
+      if (entregando || entregado) return false;
+      entregando = true;
+      let entregadaAqui = false;
+      try {
+        await conBloqueoSesion(() => {
+          if (entregado) return;
+          const entregas = leerEntregas();
+          if (draftId && Object.prototype.hasOwnProperty.call(entregas, draftId)) {
+            resultadoAjeno = entregas[draftId];
+            sesionObsoleta = true;
+            limpiarSesionRepaso(draftId);
+            pintarSesionNoVigente("Este examen ya se entregó en otra pestaña. No se han vuelto a registrar respuestas.");
+            return;
+          }
+          const actual = leerBorradorCompartido();
+          const idActual = actual && typeof actual === "object" && typeof actual.id === "string" ? actual.id : "";
+          if (draftExistente) {
+            if (!actual || actual.entregado === true || (idActual && idActual !== draftId)) {
+              sesionObsoleta = true;
+              limpiarSesionRepaso(draftId);
+              pintarSesionNoVigente("Este examen ya no está vigente en otra pestaña. No se han registrado respuestas nuevas.");
+              return;
+            }
+          } else if (actual && typeof actual === "object" && !Array.isArray(actual) && idActual && idActual !== draftId) {
+            sesionObsoleta = true;
+            pintarSesionNoVigente("Otra pestaña ha empezado un examen distinto. No se han registrado respuestas nuevas.");
+            return;
+          }
+          entregado = true;
+          let respondidas = 0, aciertos = 0;
+          for (const clave of colaSesion) {
+            const r = respuestas[clave];
+            if (!r || typeof r !== "object") continue;
+            // Hasta aqui `correcta` era `null` —una respuesta a ciegas no esta corregida—, y aqui se
+            // corrige: es el unico momento en que se compara con la solucion. Sin esta linea, todas
+            // las respuestas seguian «sin corregir» al entregar, el resumen decia «0 de 20 respondidas»
+            // con veinte respuestas delante y el repaso no se programaba. Un modo examen que borra lo
+            // que se ha respondido es peor que no tenerlo.
+            const q = contenidoDe(clave.split("#")[0])?.quizzes?.[Number(clave.split("#")[1])];
+            if (!q) continue;
+            r.correcta = r.elegida === q.a;
+            // El intento se apunta AQUI, no al pulsar: hasta que no se entrega no hay intento, solo
+            // una respuesta a medias que todavia se puede cambiar.
+            apuntarIntento(clave, { elegida: r.elegida, correcta: r.correcta, seguro: r.seguro, segundos: r.segundos });
+            respondidas++;
+            if (r.correcta) { aciertosSesion++; aciertos++; }
+            const p = puntuar(intentosDe(intentos, clave), criterioCuenta(pref));
+            if (p.mostrada !== null) notasSesion.push(p.mostrada);
+            programar(clave, r.correcta, r.seguro);
+            r.programada = true;
+          }
+          if (draftId) registrarEntrega(draftId, { respondidas, aciertos, total: colaSesion.length });
+          limpiarSesionRepaso(draftId);
+          entregadaAqui = true;
+        });
+      } finally {
+        entregando = false;
+      }
+      return entregadaAqui;
     }
 
     function pintarEntregado() {
@@ -7588,16 +7737,32 @@
       const preambulo = modo === "diferida"
         ? `<p class="modo-preambulo" id="modo-preambulo">${colaSesion.length} ${colaSesion.length === 1 ? "pregunta" : "preguntas"} ·
            ${intentosDisponibles(0, pref.intentosMax) === 1 ? "un solo intento" : `${intentosDisponibles(0, pref.intentosMax)} intentos`} ·
-           ${esc(ROTULO_CUAL_CUENTA[criterio].frase.replace(/^cuenta /, ""))} · quedan ${preguntasBlanco} sin responder.</p>`
+           ${esc(ROTULO_CUAL_CUENTA[criterio].frase.replace(/^cuenta /, ""))} · <span id="preambulo-pendientes">${preguntasBlanco === 1 ? "queda 1 sin responder" : `quedan ${preguntasBlanco} sin responder`}</span>.</p>`
         : "";
       const cuerpo = modo === "diferida" ? htmlPreguntaDiferida(clave, q, r, listaPrevia) : htmlPreguntaInteractiva(clave, q, cont, rt, r, listaPrevia);
-      zona.innerHTML = `<div class="tarjeta-repaso" data-modo="${esc(modo)}">
+      const avisoDescartada = motivoDescartada ? `<p class="nota-pie" id="sesion-descartada">${esc(motivoDescartada)}</p>` : "";
+      const avisoContinuadaHtml = avisoContinuada ? `<aside class="aviso" id="sesion-continuada">
+        <p class="aviso-titulo">Tienes un examen a medias</p>
+        <p>Hay ${guardada.respondidas} ${guardada.respondidas === 1 ? "respuesta guardada" : "respuestas guardadas"} de las ${colaSesion.length} preguntas, sin entregar. Nada de eso se ha corregido todavía.</p>
+        <p class="acciones-fila"><button type="button" class="boton primario" id="continuar-sesion">Continuar donde lo dejé</button>
+        <button type="button" class="boton" id="descartar-sesion">Empezar de cero</button></p>
+      </aside>` : "";
+      zona.innerHTML = `${avisoDescartada}${avisoContinuadaHtml}<div class="tarjeta-repaso" data-modo="${esc(modo)}">
         <p class="origen">Pregunta ${i + 1} de ${colaSesion.length} · <a href="#/c/${esc(id)}">${esc(c.t)}</a> (fase ${c.f})</p>
         ${lineaPolitica(criterio, ROTULO_CUAL_CUENTA)}
         ${preambulo}
         ${cuerpo}
       </div>`;
       engancharPregunta(clave, id, n, q, cont, listaPrevia, abierta);
+      $("#continuar-sesion")?.addEventListener("click", () => { avisoContinuada = false; pintar(); });
+      $("#descartar-sesion")?.addEventListener("click", () => {
+        avisoContinuada = false;
+        const viejo = draftId;
+        limpiarSesionRepaso(viejo);
+        respuestas = {}; marcas = marcasDe(); i = 0; entregado = false; sesionObsoleta = false;
+        draftId = null; draftExistente = false;
+        pintar();
+      });
       actualizarLateral();
     }
 
@@ -7640,7 +7805,7 @@
         <div class="quiz-explicacion" hidden></div>
         ${pista ? `<p class="quiz-pista" id="pista-pregunta"><span class="quiz-pista-origen">${esc(pista.deQuien)}</span> ${esc(pista.texto)}</p>` : ""}
         <div class="quiz-acciones" id="quiz-acciones">
-          ${modo === "interactiva" ? `<p class="nota-pie" id="intentos-restantes">${rt.max === null ? "Intentos sin límite" : `Llevas ${rt.intentos} de ${rt.max} ${rt.max === 1 ? "intento" : "intentos"}`}${rt.agotados ? " · se han agotado" : ""}${rt.acertada ? " · acertada" : ""}</p>` : ""}
+          ${modo === "interactiva" ? `<p class="nota-pie" id="intentos-restantes">${rt.max === null ? "Intentos sin límite" : `Llevas ${rt.intentos} de ${rt.max} ${rt.max === 1 ? "intento" : "intentos"}`}${rt.acertada ? " · acertada" : rt.agotados ? " · se han agotado" : ""}</p>` : ""}
           ${modo === "interactiva" && !revelado ? `<div class="acciones-fila">
             <button type="button" class="boton" id="probar-otra-vez">Probar otra vez</button>
             <button type="button" class="boton" id="pedir-pista"${pista && pedidas >= pista.escalones ? " disabled" : ""}>Pedir una pista</button>
@@ -7663,8 +7828,14 @@
         if (modo2 === "diferida") {
           // A ciegas: se apunta la eleccion y NADA mas. Ni se corrige, ni se programa, ni se
           // enseña. Cambiar de opinion es un derecho hasta el momento de entregar.
+          avisoContinuada = false;
+          $("#sesion-continuada")?.remove();
           respuestas[clave] = { elegida, correcta: null, seguro: null, segundos };
-          guardar();
+          const guardado = guardar();
+          if (!guardado && sesionObsoleta) {
+            if (!mensajeNoVigente) pintarSesionNoVigente("Este examen ya se entregó o dejó de estar vigente en otra pestaña. No se han guardado cambios nuevos.");
+            return;
+          }
           const sinResponder = colaSesion.filter((k) => !elegidaEnBorrador(respuestas[k])).length;
           $$(".opcion", contenedor).forEach((b) => {
             const suyo = Number(b.dataset.opcion) === elegida;
@@ -7673,6 +7844,8 @@
           });
           const aviso = $("#repaso-pendientes", contenedor);
           if (aviso) aviso.textContent = sinResponder ? `${sinResponder} ${sinResponder === 1 ? "pregunta" : "preguntas"} sin responder` : "Todo respondido";
+          const pre = $("#preambulo-pendientes", contenedor);
+          if (pre) pre.textContent = sinResponder === 1 ? "queda 1 sin responder" : `quedan ${sinResponder} sin responder`;
           return;
         }
         const acerto = elegida === q.a;
@@ -7713,15 +7886,21 @@
         revelar(contenedor, q, clave, false, r, false);
       }));
 
-      $("#repaso-anterior", contenedor)?.addEventListener("click", () => { guardar(); i = Math.max(0, i - 1); pintar(); });
-      $("#repaso-siguiente", contenedor)?.addEventListener("click", () => { guardar(); i = Math.min(colaSesion.length - 1, i + 1); pintar(); });
-      $("#repaso-entregar", contenedor)?.addEventListener("click", () => {
+      $("#repaso-anterior", contenedor)?.addEventListener("click", () => { avisoContinuada = false; guardar(); i = Math.max(0, i - 1); pintar(); });
+      $("#repaso-siguiente", contenedor)?.addEventListener("click", () => { avisoContinuada = false; guardar(); i = Math.min(colaSesion.length - 1, i + 1); pintar(); });
+      $("#repaso-entregar", contenedor)?.addEventListener("click", async () => {
         const sinResponder = colaSesion.filter((k) => !elegidaEnBorrador(respuestas[k])).length;
         // Avisar de lo que queda en blanco no es un estorbo: entregar sin querer veinte preguntas
         // en blanco es la forma mas rapida de que el examen diga que no sabes nada cuando si sabes.
-        if (sinResponder && !confirm(`Quedan ${sinResponder} ${sinResponder === 1 ? "pregunta" : "preguntas"} sin responder. ¿Entregar de todas formas? Las que están en blanco no contarán como intento.`)) return;
-        cerrarSesion();
-        pintarEntregado();
+        const pendientesTexto = sinResponder === 1 ? "Queda 1 pregunta sin responder." : `Quedan ${sinResponder} preguntas sin responder.`;
+        if (sinResponder && !confirm(`${pendientesTexto} ¿Entregar de todas formas? Las que están en blanco no contarán como intento.`)) return;
+        if (modo === "diferida") {
+          const hecha = await entregarDiferida();
+          if (hecha) pintarEntregado();
+        } else {
+          cerrarSesion();
+          pintarEntregado();
+        }
       });
       $("#probar-otra-vez", contenedor)?.addEventListener("click", () => {
         $$(".opcion", contenedor).forEach((b) => { if (!b.disabled) b.classList.remove("incorrecta", "elegida"); });
@@ -7761,13 +7940,14 @@
         const suyo = Number(b.dataset.opcion);
         if (verCorrecta && suyo === q.a) b.classList.add("correcta");
         if (suyo === r_.elegida && !acerto) b.classList.add("incorrecta");
+        b.setAttribute("aria-pressed", suyo === r_.elegida ? "true" : "false");
       });
       if (modo === "interactiva") {
         const acciones = $("#quiz-acciones", contenedor);
         const rt = reintentos.get(clave);
         if (acciones) {
           const contador = rt
-            ? `${rt.max === null ? "Intentos sin límite" : `Llevas ${rt.intentos} de ${rt.max} ${rt.max === 1 ? "intento" : "intentos"}`}${rt.agotados ? " · se han agotado" : ""}${rt.acertada ? " · acertada" : ""}`
+            ? `${rt.max === null ? "Intentos sin límite" : `Llevas ${rt.intentos} de ${rt.max} ${rt.max === 1 ? "intento" : "intentos"}`}${rt.acertada ? " · acertada" : rt.agotados ? " · se han agotado" : ""}`
             : "";
           acciones.innerHTML = contador ? `<p class="nota-pie" id="intentos-restantes">${esc(contador)}</p>` : "";
         }
@@ -7876,22 +8056,6 @@
       return;
     }
 
-    if (guardada.estado === "descartada") {
-      // Se dice antes de la primera pregunta y no se para nada: descartar una sesion no borra
-      // progreso, y quien la tenia a medias puede empezar otra en el mismo sitio.
-      if (guardada.motivo) zona.insertAdjacentHTML("afterbegin", `<p class="nota-pie" id="sesion-descartada">${esc(guardada.motivo)}</p>`);
-    }
-    if (guardada.estado === "encontrada") {
-      const n = guardada.respondidas;
-      zona.insertAdjacentHTML("afterbegin", `<aside class="aviso" id="sesion-continuada">
-        <p class="aviso-titulo">Tienes un examen a medias</p>
-        <p>Hay ${n} ${n === 1 ? "respuesta guardada" : "respuestas guardadas"} de las ${colaSesion.length} preguntas, sin entregar. Nada de eso se ha corregido todavía.</p>
-        <p class="acciones-fila"><button type="button" class="boton primario" id="continuar-sesion">Continuar donde lo dejé</button>
-        <button type="button" class="boton" id="descartar-sesion">Empezar de cero</button></p>
-      </aside>`);
-      $("#continuar-sesion")?.addEventListener("click", () => { $("#sesion-continuada")?.remove(); pintar(); });
-      $("#descartar-sesion")?.addEventListener("click", () => { borrarSesion(); respuestas = {}; marcas = marcasDe(); i = 0; entregado = false; $("#sesion-continuada")?.remove(); pintar(); });
-    }
     pintar();
   }
 
@@ -13394,7 +13558,13 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
       // Cambiar de modo tira la sesion a medias, y hay que decirlo con el numero delante: pasar de
       // diferida a inmediata con quince respuestas a ciegas guardadas no puede borrarlas en silencio.
       const guardada = leerSesion();
-      const aMedias = guardada && typeof guardada === "object" ? respuestasDe(guardada.respuestas) : 0;
+      const esBorradorDiferido = guardada && typeof guardada === "object" && (guardada.modo === "diferida" || modoDe(pref) === "diferida");
+      const mapaRespuestas = guardada && guardada.respuestas && typeof guardada.respuestas === "object" && !Array.isArray(guardada.respuestas) ? guardada.respuestas : {};
+      const aMedias = guardada && typeof guardada === "object"
+        ? (esBorradorDiferido
+          ? Object.keys(mapaRespuestas).filter((k) => elegidaEnBorrador(mapaRespuestas[k])).length
+          : respuestasDe(mapaRespuestas))
+        : 0;
       if (nuevo !== modoDe(pref) && aMedias > 0
         && !confirm(`Tienes ${aMedias} ${aMedias === 1 ? "respuesta" : "respuestas"} sin entregar en el modo diferido. Al cambiar de modo se descartan. ¿Cambiar igualmente?`)) return;
       if (nuevo !== modoDe(pref)) borrarSesion();
