@@ -159,6 +159,31 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (t) => String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+  // El componente de bloque SQL vive en v2/sql/bloque-sql.js y se pide solo cuando la vista
+  // trae un bloque SQL: el motor (duckdb-wasm) no se descarga hasta pulsar «Ejecutar».
+  let cargaBloqueSQL = null;
+  function cargarBloqueSql(raiz) {
+    if (window.BloqueSQL) {
+      window.BloqueSQL.mejorar(raiz || document);
+      return Promise.resolve(window.BloqueSQL);
+    }
+    if (!cargaBloqueSQL) {
+      cargaBloqueSQL = new Promise((resolver) => {
+        const script = document.createElement("script");
+        script.src = "v2/sql/bloque-sql.js";
+        script.async = true;
+        script.setAttribute("data-v2-sql-componente", "1");
+        script.onload = () => resolver(window.BloqueSQL || null);
+        script.onerror = () => { script.remove(); cargaBloqueSQL = null; resolver(null); };
+        document.head.appendChild(script);
+      });
+    }
+    return cargaBloqueSQL.then((api) => {
+      if (api) api.mejorar(raiz || document);
+      return api;
+    });
+  }
+
   // ── Estado persistente ────────────────────────────────────────────────
   const leer = (clave, porDefecto) => {
     try { const x = localStorage.getItem(clave); return x ? JSON.parse(x) : porDefecto; }
@@ -3705,6 +3730,8 @@
         }
       } catch (e) { muestra = ""; }
       const enProyectos = usos(c.id);
+      const tablaSql = String(c.id).replace(/[^A-Za-z0-9_]/g, "_").replace(/^([^A-Za-z_])/, "_$1");
+      const sqlDataset = `SELECT * FROM ${tablaSql} LIMIT 10;`;
       return `<div class="migas"><a href="#/">Inicio</a> › <a href="#/datasets">Datos</a> › ${esc(c.id)}</div>
         <h1>${esc(c.titulo)}</h1>
         <p class="portada-definicion">${esc(c.descripcion || "")}</p>
@@ -3718,6 +3745,11 @@
           </table></div>
         </section>
         ${muestra}
+        <section>
+          <h2>Consultar en SQL</h2>
+          <p class="nota-pie">La tabla se carga desde este CSV en tu navegador. El motor se descarga solo al pulsar «Ejecutar».</p>
+          <div data-bloque-sql data-id="sql-dataset-${esc(c.id)}" data-dataset="${esc(c.id)}" data-tabla="${esc(tablaSql)}" data-url="${esc(c.fichero)}" data-etiqueta="Consulta sobre ${esc(tablaSql)}" data-sql="${esc(sqlDataset)}"></div>
+        </section>
         <section>
           <h2>Con qué se practica</h2>
           ${enProyectos.length
@@ -3807,6 +3839,7 @@
       const t = Math.max(Number(g.ts) || 0, Number(g.leido && g.leido.ts) || 0, Number(g.practica && g.practica.ts) || 0);
       return { id, t, titulo: (P.conceptos[id] && P.conceptos[id].t) || id };
     }).filter((x) => x.t > 0).sort((x, y) => y.t - x.t)[0] || null;
+    const sqlPortada = "SELECT strftime(fecha,'%Y-%m') AS mes, COUNT(*) AS horas, ROUND(AVG(precio_eur_mwh),2) AS precio_medio FROM precios_luz_2024 WHERE fecha < DATE '2024-04-01' GROUP BY GROUPING SETS ((mes),()) ORDER BY mes NULLS LAST";
     const ultimosPaquetes = ULTIMOS_PAQUETES.map((id) => {
       const p = proyectoPorId.get(id);
       const q = (p && p.paquete) || (window.PAQUETES && window.PAQUETES[id]);
@@ -3826,6 +3859,12 @@
           <a class="boton" href="#/proyectos">Ver los proyectos</a>
         </p>
         <p class="nota-pie portada-enlace-temario">¿Solo quieres consultar algo? <a href="#/temario">Temario completo</a>.</p>
+      </section>
+
+      <section class="portada-sql" aria-labelledby="portada-sql-titulo">
+        <h2 id="portada-sql-titulo">Prueba real en SQL</h2>
+        <p class="nota-pie">Un dataset del portal y una consulta que se ejecuta en tu navegador. El motor se descarga solo al pulsar «Ejecutar».</p>
+        <div data-bloque-sql data-id="sql-portada" data-dataset="precios-luz-2024" data-tabla="precios_luz_2024" data-rotular-total="1" data-etiqueta="Consulta sobre precios_luz_2024" data-sql="${esc(sqlPortada)}"></div>
       </section>
 
       ${ultimoLeido ? `<section class="portada-continuar" aria-labelledby="portada-continuar-titulo">
@@ -7963,6 +8002,8 @@
     }
   }
 
+  try { window.DataSchoolUI = { ...(window.DataSchoolUI || {}), prepararMedidasUI }; } catch (e) { /* sin ventana */ }
+
   function rutaActual() {
     let h = (location.hash || "#/").replace(/^#\/?/, "");
     let consulta = "";
@@ -8655,21 +8696,54 @@ const alDocumento = (tipo, fn, opciones) => {
 /** Marca la sección actual en la cabecera y en la barra inferior (aria-current). */
 function marcarNavegacion(vista) {
   const mapa = {
-    pendientes: ["#/pendientes"], plan: ["#/plan"], fase: ["#/plan"], ruta: ["#/plan"],
-    temario: ["#/temario"],
-    proyectos: ["#/proyectos"], aprender: ["#/aprender"], ayuda: ["#/ayuda"], glosario: ["#/glosario"],
-    progreso: ["#/progreso"], repaso: ["#/repaso"], buscar: ["#/buscar"],
+    temario: ["#/temario"], concepto: ["#/temario"], fase: ["#/temario"], aprender: ["#/temario"],
+    proyectos: ["#/proyectos"],
+    progreso: ["#/progreso"],
+    buscar: ["#/buscar"],
     rutas: ["#/rutas"], rutaBI: ["#/rutas"], rutaGuiada: ["#/rutas"],
   };
+  const migas = {
+    inicio: "Portada", temario: "Temario", concepto: "Temario", fase: "Temario", aprender: "Temario",
+    proyectos: "Proyectos", rutas: "Rutas", rutaBI: "Rutas", rutaGuiada: "Rutas",
+    progreso: "Progreso", buscar: "Buscar", datasets: "Datos para practicar", caso: "Casos",
+    glosario: "Glosario", plan: "Plan", repaso: "Repaso", pendientes: "Lo que me falta hoy",
+    favoritos: "Favoritos", notas: "Notas", dudas: "Dudas", laboratorios: "Laboratorios",
+    "no-encontrada": "No encontrada",
+  };
   const activos = mapa[vista] || [];
-  $$("#barra-superior .barra-nav a, #barra-inferior a").forEach((a) => {
+  $$("#barra-superior .barra-nav a, #barra-superior .marco-nav-buscar a, #barra-inferior a").forEach((a) => {
     a.removeAttribute("aria-current");
     const href = (a.getAttribute("href") || "").split("?")[0];
     if (activos.includes(href)) a.setAttribute("aria-current", "page");
   });
+  const miga = $("#marco-miga-actual");
+  if (miga) miga.textContent = migas[vista] || "Sección";
 }
 
 /** Barra de progreso de lectura y botón «Volver arriba» en fichas, fases y rutas. */
+let RESULTADO_MIGRACION = null;
+  function ejecutarMigracionAlArranque() {
+    if (typeof Migracion === "undefined") return;
+    const almacen = {
+      get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+      set: (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) { /* sin sitio */ } },
+      remove: (k) => { try { localStorage.removeItem(k); } catch (e) { /* igual */ } },
+    };
+    try { RESULTADO_MIGRACION = Migracion.migrar(almacen); }
+    catch (error) { RESULTADO_MIGRACION = { ok: false, tipo: "error", motivo: "la migraci\u00f3n fall\u00f3: " + error.message }; }
+    try { window.__migracion = RESULTADO_MIGRACION; } catch (e) { /* sin ventana */ }
+  }
+  function mostrarAvisoMigracion(principal) {
+    if (!RESULTADO_MIGRACION || RESULTADO_MIGRACION.tipo !== "futura") return;
+    if (document.getElementById("aviso-migracion")) return;
+    const aviso = document.createElement("p");
+    aviso.id = "aviso-migracion";
+    aviso.setAttribute("role", "alert");
+    aviso.className = "nota-pie";
+    aviso.textContent = "Tus datos son de una versi\u00f3n m\u00e1s nueva de la que entiende esta copia del portal. No se ha tocado nada: actualiza el portal para seguir.";
+    if (principal && principal.parentElement) principal.parentElement.insertBefore(aviso, principal);
+  }
+
 let quitarProgresoLector = null;
 function montarProgresoLectura(vista) {
   const barraAnterior = document.getElementById("progreso-lectura");
@@ -8727,18 +8801,24 @@ function conectarPortada() {
 }
 
 let ultimaRuta = null;
+let ultimaRutaEvento = null;
+let renderTurno = 0;
 
 async function render() {
+    const mioRender = ++renderTurno;
+    ultimaRutaEvento = location.hash || "#/";
     const inicioRender = performance.now();
     // Las páginas legales se cargan ANTES de decidir la ruta: si se decide primero, la
     // ruta no encuentra window.LEGAL, cae en el inicio y pinta la portada (medido: pasaba
     // en la primera visita a #/legal/privacidad).
     if (/^#\/(legal|datos)\b/.test(location.hash)) await cargarLegal();
+    if (mioRender !== renderTurno) return;
     // La política de evaluación se carga antes del primer render por el mismo motivo que los
     // textos legales, y por uno propio: `#/fase/<id>` pinta sus criterios de cierre y
     // `#/progreso` la nota. Cargarla dentro de una de las dos vistas dejaría a la otra pintando
     // con los pesos de respaldo, y entonces las dos dirían cifras distintas de lo mismo.
     await cargarEvaluacion();
+    if (mioRender !== renderTurno) return;
     const { vista, arg } = rutaActual();
     // Fuera de las lecciones, el árbol lateral sobra: la portada y el temario organizan por
     // niveles. Se marca en el body para que el CSS decida, sin duplicar la regla en cada vista.
@@ -8747,6 +8827,40 @@ async function render() {
     const principal = $("#principal");
     let disponibilidadBiblioteca = null;
     try {
+      // Cimientos v2: si la vista esta delegada (lista V2_ACTIVAS o ?v2=...), la pinta su
+      // modulo y se respeta el mismo ciclo comun; si el modulo falla, se sigue con el render
+      // antiguo. Con la lista vacia esto no hace nada y el producto se comporta igual que antes.
+      if (window.V2 && V2.activa(vista)) {
+        const pintadaV2 = await V2.pintar(vista, arg, principal, { disponibilidadBiblioteca });
+        if (mioRender !== renderTurno) return;
+        if (pintadaV2) {
+          if (principal.querySelector("[data-bloque-sql], .codigo code.lenguaje-sql")) cargarBloqueSql(principal);
+          prepararMedidasUI(principal);
+          montarProgresoLectura(vista);
+          mostrarAvisoMigracion(principal);
+          if (window.Offline) Offline.conectar(principal, vista, arg, () => {});
+          principal.removeAttribute("aria-busy");
+          const rutaV2 = location.hash || "#/";
+          if (ultimaRuta !== null && ultimaRuta !== rutaV2) principal.focus({ preventScroll: true });
+          ultimaRuta = rutaV2;
+          marcarNavegacion(vista);
+          const metaV2 = window.V2_RUTEO && typeof window.V2_RUTEO.resolver === "function"
+            ? (window.V2_RUTEO.resolver(location.hash) || {}).meta : null;
+          const migaV2 = document.getElementById("marco-miga-actual");
+          if (migaV2 && metaV2 && metaV2.titulo) migaV2.textContent = metaV2.v2 === "portada" ? "Portada" : metaV2.titulo;
+          principal.classList.remove("entrando");
+          void principal.offsetWidth;
+          principal.classList.add("entrando");
+          if (vista !== "concepto") window.scrollTo({ top: 0 });
+          document.title = MARCA;
+          medirCoste("muestra.render", inicioRender);
+          return;
+        }
+      } else if (window.V2) {
+        // Al volver a una ruta que no es v2, la vista delegada se desmonta: sus oyentes no
+        // pueden quedarse vivos sobre el HTML del monolito.
+        V2.soltar();
+      }
       if (vista === "buscar" && partesDeBusqueda(arg).solo === "descargado") {
         const destino = location.hash;
         principal.setAttribute("aria-busy", "true");
@@ -8761,6 +8875,7 @@ async function render() {
         const c = P.conceptos[arg];
         if (c) await cargarFase(c.fid);
       }
+      if (mioRender !== renderTurno) return;
       // La sesion de repaso necesita el contenido de las fichas de su cola ANTES de montarse. Se
       // pide por adelantado y no dentro del motor porque alli ya se esta pintando: cargar a media
       // pintura dejaria la sesion vacia, que es exactamente el fallo que esto arregla. La cola se
@@ -8771,6 +8886,7 @@ async function render() {
         // falta para pintar los enunciados, no para decidir que preguntas tocan.
         await cargarFasesDe(colaRepaso.map((k) => k.split("#")[0]));
       }
+      if (mioRender !== renderTurno) return;
       
   // ── Itinerarios de la ruta (T14) ──────────────────────────────────────────
   // Se pintan al final de la vista de ruta. Cada itinerario enseña qué promete, por dónde va
@@ -12219,12 +12335,6 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
     set: (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) { /* sin sitio: no se rompe */ } },
     remove: (k) => { try { localStorage.removeItem(k); } catch (e) { /* igual */ } },
   };
-  let RESULTADO_MIGRACION = null;
-  if (typeof Migracion !== "undefined") {
-    try { RESULTADO_MIGRACION = Migracion.migrar(almacenReal); }
-    catch (error) { RESULTADO_MIGRACION = { ok: false, tipo: "error", motivo: "la migración falló: " + error.message }; }
-    try { window.__migracion = RESULTADO_MIGRACION; } catch (e) { /* sin ventana */ }
-  }
 
       // ── Cola de sincronización (T43) ───────────────────────────────────────────
   // La cola vive en localStorage: si se cierra el navegador sin conexión, lo pendiente sigue ahí.
@@ -12447,44 +12557,6 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
       <p class="nota-pie">Las descargas de versiones anteriores se conservan, pero deben verificarse de nuevo antes de usarlas con una versión nueva.</p>`;
   };
 
-    // ── Service worker (T47) ───────────────────────────────────────────────────
-  // Solo con http(s): en file:// no hay ámbito y registrar fallaría sin aportar nada.
-  if (typeof navigator !== "undefined" && "serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
-    // F04 · Validación entre versiones. Un worker NUEVO se queda esperando (no hay `skipWaiting`, a
-    // propósito). Esa espera es la señal de que hay una versión nueva: se AVISA y se ofrece recargar.
-    // No se recarga sola: hacerlo mientras alguien responde le borraría el paso por el que iba.
-    const avisarDeVersionNueva = () => {
-      if (document.getElementById("aviso-version")) return;
-      const aviso = document.createElement("p");
-      aviso.id = "aviso-version";
-      aviso.setAttribute("role", "status");
-      aviso.className = "nota-pie aviso-version";
-      aviso.innerHTML = 'Hay una versión nueva de ' + MARCA + '. <a class="boton" href="#recargar" id="recargar-version">Recargar</a> ' +
-        '<span>Tu trabajo está guardado; puedes seguir y recargar cuando termines.</span>';
-      document.body.insertBefore(aviso, document.body.firstChild);
-      const enlace = aviso.querySelector("#recargar-version");
-      if (enlace) enlace.addEventListener("click", (ev) => { ev.preventDefault(); location.reload(); });
-    };
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("arbol-servicio.js", { scope: "./" }).then((reg) => {
-        try { window.__sw = { activo: true, alcance: reg.scope, esperando: !!reg.waiting }; } catch (e) { /* sin ventana */ }
-        // Ya había uno esperando al cargar: hay versión nueva.
-        if (reg.waiting) avisarDeVersionNueva();
-        // Y si aparece mientras la pestaña está abierta, también.
-        reg.addEventListener("updatefound", () => {
-          const nuevo = reg.installing;
-          if (!nuevo) return;
-          nuevo.addEventListener("statechange", () => {
-            if (nuevo.state === "installed" && navigator.serviceWorker.controller) avisarDeVersionNueva();
-          });
-        });
-      }).catch((error) => {
-        try { window.__sw = { activo: false, error: String(error && error.message) }; } catch (e) { /* igual */ }
-      });
-    });
-  }
-
-    // ── Avisar de un problema (T49) ─────────────────────────────────────────────
   vistas.incidencia = (arg) => {
     if (typeof Incidencias === "undefined") return estadoNoDisponible();
     let crudo = String(arg || "");
@@ -12674,6 +12746,7 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
 
     const inicioVista = performance.now();
   const htmlVista = await (vistas[vista] || vistas.inicio)(arg, disponibilidadBiblioteca);
+  if (mioRender !== renderTurno) return;
   medirCoste("muestra.vista", inicioVista);
   const inicioDom = performance.now();
   principal.removeAttribute("aria-busy");
@@ -12734,14 +12807,7 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
   // queda al final del contenido (lo coloca offline.js) y la gestión vive en «Mi progreso».
   medirCoste("muestra.dom", inicioDom);
   // Si los datos son más nuevos que este código, se dice en pantalla y no se simula normalidad.
-  if (RESULTADO_MIGRACION && RESULTADO_MIGRACION.tipo === "futura") {
-    const aviso = document.createElement("p");
-    aviso.id = "aviso-migracion";
-    aviso.setAttribute("role", "alert");
-    aviso.className = "nota-pie";
-    aviso.textContent = "Tus datos son de una versión más nueva de la que entiende esta copia del portal. No se ha tocado nada: actualiza el portal para seguir.";
-    if (!document.getElementById("aviso-migracion") && principal.parentElement) principal.parentElement.insertBefore(aviso, principal);
-  }
+  mostrarAvisoMigracion(principal);
       // La entrada de la vista la anima movimiento.css. Se quita y se vuelve a poner para
       // que la animación se reinicie en cada cambio de ruta, y se fuerza un reflow en medio
       // (sin él, el navegador agrupa los dos cambios y no anima nada).
@@ -12769,6 +12835,7 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
       if (vista === "precios") conectarPrecios();
       if (vista === "analitica") { await pintarPanelAnalitica(); conectarConsentimiento(); }
       conectarBotones(principal);
+      if (principal.querySelector("[data-bloque-sql], .codigo code.lenguaje-sql")) cargarBloqueSql(principal);
       marcarNavegacion(vista);
       montarProgresoLectura(vista);
       conectarPortada();
@@ -13375,21 +13442,45 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
 
   // ── Arranque ──────────────────────────────────────────────────────────
   function aplicarTema() {
-    if (pref.tema === "oscuro") document.documentElement.dataset.tema = "oscuro";
-    else if (pref.tema === "claro") document.documentElement.dataset.tema = "claro";
-    else delete document.documentElement.dataset.tema;
-    // El tema es un botón en la barra superior, no una casilla: el estado se dice con
-    // aria-pressed y con el icono, para que se entienda sin color.
-    const b = $("#boton-tema");
-    if (b) {
-      const oscuro = pref.tema === "oscuro" ||
-        (!pref.tema && window.matchMedia("(prefers-color-scheme: dark)").matches);
-      b.setAttribute("aria-pressed", String(oscuro));
-      b.title = oscuro ? "Pasar a tema claro" : "Pasar a tema oscuro";
-    }
+    if (window.MarcoTema && typeof window.MarcoTema.aplicar === "function") window.MarcoTema.aplicar();
+  }
+
+  function registrarServiceWorker() {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
+    const avisarDeVersionNueva = () => {
+      if (document.getElementById("aviso-version")) return;
+      const aviso = document.createElement("p");
+      aviso.id = "aviso-version";
+      aviso.setAttribute("role", "status");
+      aviso.className = "nota-pie aviso-version";
+      aviso.innerHTML = 'Hay una versión nueva de ' + MARCA + '. <a class="boton" href="#recargar" id="recargar-version">Recargar</a> ' +
+        '<span>Tu trabajo está guardado; puedes seguir y recargar cuando termines.</span>';
+      document.body.insertBefore(aviso, document.body.firstChild);
+      const enlace = aviso.querySelector("#recargar-version");
+      if (enlace) enlace.addEventListener("click", (ev) => { ev.preventDefault(); location.reload(); });
+    };
+    const registrar = () => {
+      navigator.serviceWorker.register("arbol-servicio.js", { scope: "./" }).then((reg) => {
+        try { window.__sw = { activo: true, alcance: reg.scope, esperando: !!reg.waiting }; } catch (e) { /* sin ventana */ }
+        if (reg.waiting) avisarDeVersionNueva();
+        reg.addEventListener("updatefound", () => {
+          const nuevo = reg.installing;
+          if (!nuevo) return;
+          nuevo.addEventListener("statechange", () => {
+            if (nuevo.state === "installed" && navigator.serviceWorker.controller) avisarDeVersionNueva();
+          });
+        });
+      }).catch((error) => {
+        try { window.__sw = { activo: false, error: String(error && error.message) }; } catch (e) { /* igual */ }
+      });
+    };
+    if (document.readyState === "complete") registrar();
+    else window.addEventListener("load", registrar, { once: true });
   }
 
   function iniciar() {
+    ejecutarMigracionAlArranque();
+    registrarServiceWorker();
     aplicarTema();
     comprobarSesion();
     pintarAvisoCookies();
@@ -13398,8 +13489,14 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
     render();
     actualizarLateral();
 
-    window.addEventListener("hashchange", render);
-    window.addEventListener("popstate", render);
+    const alCambiarRuta = () => {
+      const actual = location.hash || "#/";
+      if (actual === ultimaRutaEvento) return;
+      ultimaRutaEvento = actual;
+      render();
+    };
+    window.addEventListener("hashchange", alCambiarRuta);
+    window.addEventListener("popstate", alCambiarRuta);
 
     const campo = $("#campo-busqueda");
     let temporizador;
@@ -13482,14 +13579,7 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
       if (!e.target.closest(".buscador")) cerrarBuscador();
     });
 
-    $("#boton-tema").addEventListener("click", () => {
-      const oscuroAhora = document.documentElement.dataset.tema === "oscuro" ||
-        (!document.documentElement.dataset.tema && window.matchMedia("(prefers-color-scheme: dark)").matches);
-      pref.tema = oscuroAhora ? "claro" : "oscuro";
-      escribir(CLAVES.pref, pref);
-      aplicarTema();
-    });
-    $("#boton-menu").addEventListener("click", () => {
+    $("#boton-menu")?.addEventListener("click", () => {
       const abierto = $("#lateral").classList.toggle("abierto");
       $("#boton-menu").setAttribute("aria-expanded", String(abierto));
     });

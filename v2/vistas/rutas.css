@@ -1,0 +1,401 @@
+/* Vista: rutas (`#/rutas`) — Ola 1.
+   Objetivo (ap. 4): elegir camino. Tronco + 4 salidas (D1) con secuencia
+   pedagogica revisada a mano. Solo var(--*) de tokens.css. */
+.rutas-tronco { background: var(--fondo-suave); border: 1px solid var(--borde); border-radius: var(--radio); }
+.rutas-salida { background: var(--fondo-panel); border: 1px solid var(--borde); border-radius: var(--radio); }
+
+#principal .rutas-vista {
+  color: var(--texto);
+  font-family: var(--sans);
+  font-size: var(--t-base);
+  line-height: 1.55;
+}
+#principal .rutas-vista h1 {
+  font-family: var(--serif);
+  font-size: var(--t-h1);
+  line-height: 1.15;
+  margin: 0 0 var(--e-3);
+  max-width: 22ch;
+}
+#principal .rutas-vista h2 {
+  font-family: var(--serif);
+  font-size: var(--t-h2);
+  line-height: 1.25;
+  border: 0;
+  padding: 0;
+  margin: 0 0 var(--e-2);
+}
+#principal .rutas-vista h2::before { content: none; }
+#principal .rutas-vista h3 {
+  font-size: var(--t-h3);
+  margin: 0 0 var(--e-1);
+}
+#principal .rutas-vista p {
+  margin: 0 0 var(--e-4);
+  max-width: 72ch;
+}
+#principal .rutas-vista a { color: var(--acento-tinta); }
+#principal .rutas-vista a:hover { color: var(--acento); }
+#principal .rutas-vista .rutas-bajada {
+  font-size: var(--t-lg);
+  color: var(--texto-suave);
+  max-width: 62ch;
+  margin-bottom: var(--e-3);
+}
+#principal .rutas-vista .rutas-nota-forma {
+  max-width: 72ch;
+  color: var(--texto-suave);
+  margin-bottom: var(--e-5);
+}
+
+#principal .rutas-vista .rutas-panel {
+  background: var(--fondo-panel);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-md);
+  box-shadow: var(--sombra-sm);
+  padding: var(--e-5);
+  margin-bottom: var(--e-5);
+}
+#principal .rutas-vista .rutas-panel h2 { margin-bottom: var(--e-2); }
+
+#principal .rutas-vista .rutas-avance-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e-3);
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: var(--e-4);
+}
+#principal .rutas-vista .rutas-avance-cabecera h2 { margin: 0; }
+#principal .rutas-vista .rutas-demo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e-2);
+  align-items: center;
+}
+.rutas-demo-label {
+  font-size: var(--t-xs);
+  font-weight: 700;
+  color: var(--texto-suave);
+}
+#principal .rutas-vista .rutas-demo select {
+  font: inherit;
+  font-size: var(--t-base);
+  color: var(--texto);
+  background: var(--fondo-panel);
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-md);
+  min-height: var(--toque);
+  padding: 0 var(--e-3);
+  max-width: 100%;
+}
+.rutas-etiqueta-ejemplo {
+  display: inline-block;
+  font-size: var(--t-xs);
+  font-weight: 700;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-full);
+  padding: var(--e-1) var(--e-3);
+  background: var(--fondo-panel);
+  color: var(--texto);
+}
+
+#principal .rutas-vista .rutas-tramos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--e-4);
+  margin-bottom: var(--e-4);
+}
+#principal .rutas-vista .rutas-tramo p {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--e-3);
+  margin: 0 0 var(--e-1);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  max-width: none;
+}
+#principal .rutas-vista .rutas-tramo p span:last-child {
+  color: var(--texto-suave);
+  font-weight: 400;
+}
+#principal .rutas-vista .rutas-barra {
+  height: var(--e-3);
+  border-radius: var(--radio-full);
+  background: var(--fondo-panel);
+  border: 1px solid var(--borde-control);
+  overflow: hidden;
+}
+#principal .rutas-vista .rutas-barra > div {
+  height: 100%;
+  background: var(--acento);
+  width: 0;
+}
+#principal .rutas-vista .rutas-siguiente {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e-3);
+  align-items: center;
+}
+#principal .rutas-vista .rutas-siguiente p { margin: 0; }
+#principal .rutas-vista a.rutas-boton-continuar,
+#principal .rutas-vista button.rutas-boton-continuar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--toque);
+  background: var(--acento);
+  color: var(--papel);
+  text-decoration: none;
+  font-family: var(--sans);
+  font-size: var(--t-base);
+  font-weight: 700;
+  padding: var(--e-2) var(--e-5);
+  border: 1px solid var(--acento);
+  border-radius: var(--radio-md);
+  cursor: pointer;
+}
+#principal .rutas-vista a.rutas-boton-continuar:hover,
+#principal .rutas-vista button.rutas-boton-continuar:hover {
+  color: var(--papel);
+  background: var(--acento-tinta);
+  border-color: var(--acento-tinta);
+}
+
+#principal .rutas-vista .rutas-esquema-escritorio {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.rutas-esquema-escritorio text { font-family: var(--sans); }
+#principal .rutas-vista .rutas-esquema-movil { display: none; }
+#principal .rutas-vista .rutas-esquema-movil details {
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-md);
+  background: var(--fondo-panel);
+  margin-bottom: var(--e-3);
+}
+#principal .rutas-vista .rutas-esquema-movil summary {
+  min-height: var(--toque);
+  display: flex;
+  align-items: center;
+  gap: var(--e-3);
+  padding: var(--e-3) var(--e-4);
+  cursor: pointer;
+  font-weight: 700;
+}
+#principal .rutas-vista .rutas-esquema-movil .rutas-cuerpo {
+  padding: 0 var(--e-4) var(--e-4);
+}
+#principal .rutas-vista .rutas-esquema-movil ul {
+  margin: 0 0 var(--e-3);
+  padding-left: var(--e-5);
+}
+#principal .rutas-vista .rutas-tronco-movil {
+  border: 1px solid var(--borde-control);
+  border-left: 6px solid var(--acento);
+  border-radius: var(--radio-md);
+  background: var(--fondo-suave);
+  padding: var(--e-4);
+  margin-bottom: var(--e-3);
+}
+#principal .rutas-vista .rutas-tronco-movil p { margin: 0; max-width: none; }
+
+#principal .rutas-vista .rutas-selector {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--e-3);
+  margin: 0 0 var(--e-3);
+}
+#principal .rutas-vista .rutas-selector button {
+  min-height: var(--toque);
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--sans);
+  font-size: var(--t-base);
+  line-height: 1.3;
+  background: var(--fondo-panel);
+  color: var(--texto);
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-md);
+  padding: var(--e-3) var(--e-4);
+}
+#principal .rutas-vista .rutas-selector button small {
+  display: block;
+  color: var(--texto-suave);
+  font-size: var(--t-xs);
+  margin-top: 2px;
+}
+#principal .rutas-vista .rutas-selector button:hover { background: var(--fondo-suave); }
+#principal .rutas-vista .rutas-selector button[aria-pressed="true"] {
+  border-width: 2px;
+  padding: calc(var(--e-3) - 1px) calc(var(--e-4) - 1px);
+  font-weight: 700;
+}
+#principal .rutas-vista .rutas-sel-analista[aria-pressed="true"] {
+  border-color: var(--azul);
+  box-shadow: inset 0 0 0 1px var(--azul);
+}
+#principal .rutas-vista .rutas-sel-de[aria-pressed="true"] {
+  border-color: var(--ambar);
+  box-shadow: inset 0 0 0 1px var(--ambar);
+}
+#principal .rutas-vista .rutas-sel-ds[aria-pressed="true"] {
+  border-color: var(--morado);
+  box-shadow: inset 0 0 0 1px var(--morado);
+}
+#principal .rutas-vista .rutas-sel-ia[aria-pressed="true"] {
+  border-color: var(--acento);
+  box-shadow: inset 0 0 0 1px var(--acento);
+}
+#principal .rutas-vista .rutas-punto {
+  display: inline-block;
+  width: var(--e-3);
+  height: var(--e-3);
+  border-radius: 50%;
+  margin-right: var(--e-2);
+}
+#principal .rutas-vista .rutas-p-analista { background: var(--azul); }
+#principal .rutas-vista .rutas-p-de { background: var(--ambar); }
+#principal .rutas-vista .rutas-p-ds { background: var(--morado); }
+#principal .rutas-vista .rutas-p-ia { background: var(--acento); }
+
+#principal .rutas-vista .rutas-salida-cabecera {
+  border-left: 6px solid var(--regla);
+  padding-left: var(--e-4);
+  margin-bottom: var(--e-4);
+}
+#principal .rutas-vista .rutas-salida-cabecera.rutas-c-analista { border-left-color: var(--azul); }
+#principal .rutas-vista .rutas-salida-cabecera.rutas-c-de { border-left-color: var(--ambar); }
+#principal .rutas-vista .rutas-salida-cabecera.rutas-c-ds { border-left-color: var(--morado); }
+#principal .rutas-vista .rutas-salida-cabecera.rutas-c-ia { border-left-color: var(--acento); }
+#principal .rutas-vista #titulo-salida { scroll-margin-top: 80px; }
+#principal .rutas-vista #titulo-salida:focus { outline: none; }
+#principal .rutas-vista .rutas-rejilla-salida {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--e-4);
+  margin-bottom: var(--e-4);
+}
+#principal .rutas-vista .rutas-dato {
+  background: var(--fondo-suave);
+  border-radius: var(--radio-md);
+  padding: var(--e-4);
+}
+#principal .rutas-vista .rutas-dato p { margin: 0; max-width: none; }
+#principal .rutas-vista .rutas-dato ul {
+  margin: 0;
+  padding-left: var(--e-5);
+}
+#principal .rutas-vista .rutas-no-es {
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-md);
+  padding: var(--e-4);
+  margin-bottom: var(--e-5);
+  background: var(--fondo-panel);
+}
+#principal .rutas-vista .rutas-no-es p { margin: 0; max-width: none; }
+#principal .rutas-vista .rutas-entregable {
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-md);
+  padding: var(--e-4);
+  margin-bottom: var(--e-5);
+  background: var(--fondo-suave);
+}
+#principal .rutas-vista .rutas-entregable p { margin: 0 0 var(--e-2); max-width: none; }
+#principal .rutas-vista .rutas-entregable p:last-child { margin-bottom: 0; }
+
+#principal .rutas-vista .rutas-secuencia {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  counter-reset: rutas-paso;
+}
+#principal .rutas-vista .rutas-secuencia > li {
+  counter-increment: rutas-paso;
+  position: relative;
+  padding: var(--e-3) var(--e-4) var(--e-3) calc(var(--e-7) + var(--e-4));
+  margin: 0 0 var(--e-2);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-md);
+  background: var(--fondo-panel);
+  max-width: none;
+}
+#principal .rutas-vista .rutas-secuencia > li::before {
+  content: counter(rutas-paso);
+  position: absolute;
+  left: var(--e-3);
+  top: var(--e-3);
+  width: calc(var(--e-6) + var(--e-1));
+  height: calc(var(--e-6) + var(--e-1));
+  border-radius: 50%;
+  text-align: center;
+  line-height: calc(var(--e-6) + var(--e-1));
+  font-weight: 700;
+  border: 1px solid var(--borde-control);
+  background: var(--fondo-suave);
+  color: var(--texto);
+}
+#principal .rutas-vista .rutas-secuencia > li.hecho::before {
+  content: "✓";
+  background: var(--acento-suave);
+  color: var(--acento-tinta);
+  border-color: var(--acento);
+}
+#principal .rutas-vista .rutas-secuencia > li.siguiente-paso { border: 2px solid var(--borde-control); }
+#principal .rutas-vista .rutas-secuencia a.rutas-titulo-paso {
+  font-weight: 700;
+  color: var(--texto);
+  text-decoration: none;
+}
+#principal .rutas-vista .rutas-secuencia a.rutas-titulo-paso:hover {
+  text-decoration: underline;
+  color: var(--acento-tinta);
+}
+#principal .rutas-vista .rutas-secuencia .rutas-porque {
+  display: block;
+  color: var(--texto-suave);
+  margin-top: 2px;
+}
+#principal .rutas-vista .rutas-antes-de-empezar {
+  margin-top: var(--e-3);
+  border-left: 3px solid var(--borde-control);
+  padding-left: var(--e-3);
+  font-size: var(--t-xs);
+  color: var(--texto-suave);
+}
+#principal .rutas-vista .rutas-antes-de-empezar strong {
+  display: block;
+  color: var(--texto);
+  font-size: var(--t-xs);
+  margin-bottom: 2px;
+}
+#principal .rutas-vista .rutas-antes-de-empezar ul {
+  margin: 0;
+  padding-left: var(--e-4);
+}
+#principal .rutas-vista .rutas-nivel {
+  display: inline-block;
+  font-size: var(--t-xs);
+  font-weight: 700;
+  margin-left: var(--e-2);
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-full);
+  padding: 1px var(--e-2);
+  color: var(--texto);
+  background: var(--fondo-panel);
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  #principal .rutas-vista .rutas-selector { grid-template-columns: 1fr 1fr; }
+  #principal .rutas-vista .rutas-rejilla-salida,
+  #principal .rutas-vista .rutas-tramos { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  #principal .rutas-vista .rutas-panel { padding: var(--e-4); }
+  #principal .rutas-vista .rutas-avance-cabecera { flex-direction: column; }
+  #principal .rutas-vista .rutas-esquema-escritorio { display: none; }
+  #principal .rutas-vista .rutas-esquema-movil { display: block; }
+  #principal .rutas-vista .rutas-solo-escritorio { display: none; }
+}

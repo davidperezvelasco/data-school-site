@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- CSP: el portal solo carga recursos propios. Los estilos en línea se permiten porque el
      progreso y algunos ajustes fijan atributos style desde código; no hay scripts en línea. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <title>Data School — datos que se ejecutan</title>
 <meta name="description" content="464 fichas con el código ejecutado, 63 proyectos descargables y 13 fases: el temario abierto de datos e IA en castellano.">
 <meta property="og:type" content="website">
@@ -26,34 +26,51 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%231f6f54'/><g stroke='%23ffffff' stroke-opacity='.28' stroke-width='1'><path d='M8 0v32M16 0v32M24 0v32M0 8h32M0 16h32M0 24h32'/></g><path d='M6 24l6-7 5 4 9-11' fill='none' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <link rel="stylesheet" href="assets/estilo.css">
 <link rel="stylesheet" href="assets/movimiento.css">
+<link rel="stylesheet" href="assets/marco.css">
 <link rel="manifest" href="manifest.webmanifest" />
 </head>
 <body>
 <a class="saltar" href="#principal">Saltar al contenido</a>
 <div id="app">
-  <!-- Barra superior: la identidad, la navegación de secciones y la cuenta. Lo que es
-       "ir a otro sitio" (plan, ayuda, progreso, glosario, entrar) vive aquí; lo que es
-       "dónde estoy dentro del temario" vive en la barra lateral. -->
-  <header id="barra-superior">
-    <a href="#/" class="marca-titulo" aria-label="Data School, inicio"><span class="marca-sigla">DS</span> <span class="marca-nombre">Data School</span></a>
-    <nav class="barra-nav" aria-label="Secciones">
-      <a href="#/temario">Temario</a>
-      <a href="#/proyectos">Proyectos</a>
-      <a href="#/rutas">Rutas</a>
-      <a href="#/progreso">Mi progreso</a>
-      <a href="#/glosario">Glosario</a>
-    </nav>
-    <div class="buscador" id="buscador-cabecera">
-      <input type="search" id="campo-busqueda" placeholder="Buscar en la academia" aria-label="Buscar en la academia" autocomplete="off" autocapitalize="off" enterkeyhint="search" role="combobox" aria-expanded="false" aria-controls="resultados-busqueda">
-      <div id="resultados-busqueda" role="status" aria-live="polite" hidden></div>
+  <!-- Marco común: cabecera de 60 px con la marca, las migas, los cuatro destinos
+       (Temario, Proyectos, Rutas, Progreso), el buscador y el interruptor de tema.
+       Lo que es "dónde estoy dentro del temario" sigue en la barra lateral. -->
+  <header id="barra-superior" class="marco-cabecera">
+    <div class="marco-fila">
+      <a href="#/" data-ruta="#/" class="marca-titulo marco-marca" aria-label="Data School, inicio">Data School</a>
+      <nav class="marco-migas" aria-label="Migas de pan">
+        <ol>
+          <li><a href="#/" data-ruta="#/">Inicio</a></li>
+          <li class="marco-sep" aria-hidden="true">›</li>
+          <li><span id="marco-miga-actual" aria-current="page">Portada</span></li>
+        </ol>
+      </nav>
+      <nav class="barra-nav marco-nav" aria-label="Navegación principal">
+        <a href="#/temario" data-ruta="#/temario">Temario</a>
+        <a href="#/proyectos" data-ruta="#/proyectos">Proyectos</a>
+        <a href="#/rutas" data-ruta="#/rutas">Rutas</a>
+        <a href="#/progreso" data-ruta="#/progreso">Progreso</a>
+      </nav>
+      <div class="marco-acciones">
+        <div class="buscador" id="buscador-cabecera">
+          <input type="search" id="campo-busqueda" placeholder="Buscar" aria-label="Buscar en Data School" autocomplete="off" autocapitalize="off" enterkeyhint="search" role="combobox" aria-expanded="false" aria-controls="resultados-busqueda">
+          <div id="resultados-busqueda" role="status" aria-live="polite" hidden></div>
+        </div>
+        <nav class="marco-nav-buscar" aria-label="Buscar">
+          <a class="marco-boton marco-lupa" id="boton-buscar" href="#/buscar" data-ruta="#/buscar" aria-label="Buscar en Data School">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          </a>
+        </nav>
+        <button type="button" class="marco-boton" id="boton-tema" aria-pressed="false" aria-label="Cambiar a modo oscuro" title="Cambiar a modo oscuro">
+          <svg class="marco-tema-luna" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></svg>
+          <svg class="marco-tema-sol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <span class="marco-tema-texto" id="boton-tema-texto">Modo oscuro</span>
+        </button>
+        <button type="button" id="boton-menu" aria-label="Mostrar u ocultar el temario" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+      </div>
     </div>
-    <div class="barra-acciones">
-      <button type="button" id="boton-tema" aria-label="Cambiar entre tema claro y oscuro" aria-pressed="false" title="Tema claro u oscuro">
-        <span class="tema-icono" aria-hidden="true">◐</span>
-      </button>
-      <a class="boton-cuenta" href="#/entrar" id="enlace-cuenta">Entrar</a>
-    </div>
-    <button type="button" id="boton-menu" aria-label="Mostrar u ocultar el temario">☰</button>
   </header>
   <aside id="lateral" aria-label="Navegación">
     <nav id="arbol" aria-label="Fases y conceptos"></nav>
@@ -63,54 +80,75 @@
   </aside>
   <main id="principal" tabindex="-1"></main>
   <footer id="pie">
-    <nav class="pie-nav" aria-label="Enlaces del pie">
-      <div>
-        <h2>Academia</h2>
-        <a href="#/temario">Temario</a>
-        <a href="#/proyectos">Proyectos</a>
-        <a href="#/rutas">Rutas</a>
-        <a href="#/rutas/bi">Ruta BI (2 h)</a>
-        <a href="#/glosario">Glosario</a>
-      </div>
-      <div>
-        <h2>Tu progreso</h2>
-        <a href="#/progreso">Mi progreso</a>
-        <a href="#/pendientes">Lo que me falta hoy</a>
-        <a href="#/plan">Plan de estudio</a>
-        <a href="#/transferencia">Guardar una copia</a>
-      </div>
-      <div>
-        <h2>Ayuda</h2>
-        <a href="#/ayuda">Cómo estudiar</a>
-        <a href="#/ejemplo">Artículo de ejemplo</a>
-        <a href="#/ficha-ejemplo">Ficha de proyecto</a>
-        <a href="#/ejecutar">Ejecutar los ejemplos</a>
-        <a href="#/datos">Qué datos se recogen</a>
-      </div>
-      <div>
-        <h2>Legal y privacidad</h2>
-        <a href="#/quien-esta-detras">Quién está detrás</a>
-        <a href="#/legal/aviso-legal">Aviso legal</a>
-        <a href="#/legal/privacidad">Privacidad</a>
-        <a href="#/legal/cookies">Cookies</a>
-        <a href="#/legal/terminos">Términos</a>
-      </div>
-    </nav>
-    <p class="pie-identidad">Data School · academia abierta de datos e IA · actualizado el 15/12/2026 · <a href="#/quien-esta-detras">Quién está detrás</a></p>
+    <div class="marco-pie-inner">
+      <span>Data School, un proyecto personal de aprendizaje de datos e IA.</span>
+      <span>Datos sintéticos CC0-1.0 o reales con licencia indicada.</span>
+      <a href="#/casos" data-ruta="#/casos">Casos</a>
+      <a href="#/datasets" data-ruta="#/datasets">Datos para practicar</a>
+      <a href="#/?seccion=como-se-verifica" data-ruta="#/?seccion=como-se-verifica">Cómo se verifica</a>
+      <a class="boton-cuenta" href="#/entrar" id="enlace-cuenta">Tu cuaderno</a>
+    </div>
+    <details class="pie-mas">
+      <summary>Más enlaces</summary>
+      <nav class="pie-nav" aria-label="Enlaces del pie">
+        <div>
+          <h2>Academia</h2>
+          <a href="#/temario">Temario</a>
+          <a href="#/proyectos">Proyectos</a>
+          <a href="#/rutas">Rutas</a>
+          <a href="#/rutas/bi">Ruta BI (2 h)</a>
+          <a href="#/glosario">Glosario</a>
+        </div>
+        <div>
+          <h2>Tu progreso</h2>
+          <a href="#/progreso">Mi progreso</a>
+          <a href="#/pendientes">Lo que me falta hoy</a>
+          <a href="#/plan">Plan de estudio</a>
+          <a href="#/transferencia">Guardar una copia</a>
+        </div>
+        <div>
+          <h2>Ayuda</h2>
+          <a href="#/ayuda">Cómo estudiar</a>
+          <a href="#/ejemplo">Artículo de ejemplo</a>
+          <a href="#/ficha-ejemplo">Ficha de proyecto</a>
+          <a href="#/ejecutar">Ejecutar los ejemplos</a>
+          <a href="#/datos">Qué datos se recogen</a>
+        </div>
+        <div>
+          <h2>Legal y privacidad</h2>
+          <a href="#/quien-esta-detras">Quién está detrás</a>
+          <a href="#/legal/aviso-legal">Aviso legal</a>
+          <a href="#/legal/privacidad">Privacidad</a>
+          <a href="#/legal/cookies">Cookies</a>
+          <a href="#/legal/terminos">Términos</a>
+        </div>
+      </nav>
+    </details>
   </footer>
 </div>
+<nav class="barra-inferior marco-barra-movil" id="barra-inferior" aria-label="Navegación principal en móvil">
+  <a href="#/temario" data-ruta="#/temario">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>
+    Temario
+  </a>
+  <a href="#/proyectos" data-ruta="#/proyectos">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+    Proyectos
+  </a>
+  <a href="#/rutas" data-ruta="#/rutas">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="5" r="2.5"/><path d="M7.5 19H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h1.5"/></svg>
+    Rutas
+  </a>
+  <a href="#/progreso" data-ruta="#/progreso">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>
+    Progreso
+  </a>
+</nav>
+<script src="assets/marco.js"></script>
 <script src="datos/offline.js"></script>
 <script src="datos/paneles.js"></script>
+<script src="v2/ruteo.js"></script>
+<script src="v2/registro.js"></script>
 <script src="assets/paquete.js"></script>
-<!-- Barra inferior solo para móvil (T11). Las mismas áreas que el menú de arriba, al alcance
-     del pulgar y sin depender de hacer scroll hasta la cabecera. En escritorio no aparece: allí
-     manda el menú horizontal, y dos navegaciones a la vez sobran. El relleno inferior con
-     env(safe-area-inset-bottom) es para que no quede debajo del gesto del sistema en iOS. -->
-<nav class="barra-inferior" id="barra-inferior" aria-label="Secciones principales">
-  <a href="#/plan"><span aria-hidden="true">§</span>Plan</a>
-  <a href="#/repaso"><span aria-hidden="true">◈</span>Repaso</a>
-  <a href="#/progreso"><span aria-hidden="true">▤</span>Progreso</a>
-  <a href="#/buscar"><span aria-hidden="true">⌕</span>Buscar</a>
-</nav>
 </body>
 </html>

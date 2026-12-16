@@ -1,0 +1,31 @@
+/* Bloque SQL reutilizable (portada, ficha y datasets). Solo tokens de estilo.css. */
+.bloque-sql { display: grid; gap: var(--e-2); margin: var(--e-4) 0; }
+.bloque-sql-etiqueta { font-family: var(--mono); font-size: var(--t-xs); color: var(--texto-suave); }
+.bloque-sql-editor {
+  width: 100%; min-height: 8rem; box-sizing: border-box; resize: vertical;
+  font-family: var(--mono); font-size: var(--t-xs); line-height: 1.5;
+  padding: var(--e-3); color: var(--texto); background: var(--fondo-panel);
+  border: 1px solid var(--borde-control); border-radius: var(--radio);
+}
+.bloque-sql-editor:focus-visible { outline: var(--foco) solid var(--foco-color); outline-offset: 2px; }
+.bloque-sql-acciones { display: flex; flex-wrap: wrap; gap: var(--e-3); align-items: center; }
+.bloque-sql-estado { margin: 0; font-size: var(--t-xs); color: var(--texto-suave); }
+.bloque-sql-estado.error { color: var(--rojo); }
+.bloque-sql-aviso { margin: 0; }
+.bloque-sql-salida { overflow-x: auto; }
+.bloque-sql-tabla-envoltorio { overflow-x: auto; }
+.bloque-sql-tabla { border-collapse: collapse; width: 100%; font-size: var(--t-xs); }
+.bloque-sql-tabla th,
+.bloque-sql-tabla td {
+  border: 1px solid var(--borde); padding: .35rem .6rem; text-align: left; vertical-align: top;
+  font-family: var(--mono);
+}
+.bloque-sql-tabla th { background: var(--fondo-suave); color: var(--texto); font-weight: 600; }
+.bloque-sql-tabla td { background: var(--fondo-panel); color: var(--texto); }
+.bloque-sql-error {
+  margin: 0; padding: var(--e-3); border: 1px solid var(--rojo); border-radius: var(--radio);
+  color: var(--rojo); background: var(--fondo-panel); font-family: var(--mono);
+  font-size: var(--t-xs); white-space: pre-wrap;
+}
+.bloque-sql-invocar { margin: -.4rem 0 var(--e-4); display: flex; gap: var(--e-2); }
+.bloque-sql-en-ficha { margin: 0 0 var(--e-5); }

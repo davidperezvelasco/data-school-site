@@ -1,0 +1,222 @@
+/* Data School — marco común del producto (cabecera de 60 px, migas, navegación de
+   cuatro destinos, lupa, tema, pie, barra móvil). Se carga después de estilo.css y
+   solo usa los tokens de la identidad; no cambia el contenido de las vistas. */
+
+:root { --alto-cabecera: 60px; }
+:root[data-tema="claro"] { color-scheme: light; }
+:root[data-tema="oscuro"] { color-scheme: dark; }
+
+/* ── Cabecera ───────────────────────────────────────────────────────────── */
+#barra-superior.marco-cabecera {
+  grid-area: barra;
+  display: block;
+  position: sticky; top: 0; z-index: 50;
+  height: 60px; min-height: 60px; max-height: 60px;
+  margin: 0; padding: 0;
+  background: var(--fondo);
+  border-bottom: 1px solid var(--borde);
+  flex-wrap: nowrap;
+}
+.marco-fila {
+  box-sizing: border-box;
+  max-width: 1120px; margin: 0 auto; padding: 0 24px;
+  height: 100%; min-width: 0;
+  display: flex; align-items: center; gap: 24px;
+}
+#barra-superior .marco-marca {
+  flex: 0 0 auto;
+  min-height: 44px;
+  display: inline-flex; align-items: center;
+  font-family: var(--serif); font-size: var(--t-lg); font-weight: 700;
+  color: var(--texto); text-decoration: none; white-space: nowrap; line-height: 1.2;
+}
+#barra-superior .marco-marca:hover { color: var(--acento-tinta); }
+
+.marco-migas {
+  flex: 0 1 auto; min-width: 0;
+  font-family: var(--sans); font-size: var(--t-xs); color: var(--texto-suave);
+}
+.marco-migas ol {
+  display: flex; align-items: center; list-style: none;
+  margin: 0; padding: 0; gap: var(--e-1);
+}
+.marco-migas li { display: inline-flex; align-items: center; gap: var(--e-1); }
+.marco-migas .marco-sep { color: var(--texto-suave); }
+.marco-migas a { color: var(--texto-suave); text-decoration: none; white-space: nowrap; }
+.marco-migas a:hover { color: var(--acento-tinta); text-decoration: underline; }
+.marco-migas [aria-current="page"] { color: var(--texto); font-weight: 600; white-space: nowrap; }
+
+#barra-superior .marco-nav {
+  display: flex; align-items: center; gap: var(--e-1);
+  margin-left: auto; flex: 0 0 auto;
+}
+#barra-superior .marco-nav a {
+  display: inline-flex; align-items: center; min-height: 44px;
+  padding: 0 var(--e-3); border-radius: var(--radio-md);
+  border-bottom: 3px solid transparent;
+  font-family: var(--sans); font-size: var(--t-sm); font-weight: 600;
+  letter-spacing: 0; color: var(--texto); text-decoration: none; white-space: nowrap;
+}
+#barra-superior .marco-nav a:hover { color: var(--acento-tinta); background: var(--fondo-suave); }
+#barra-superior .marco-nav a[aria-current="page"] {
+  color: var(--acento-tinta); border-bottom-color: var(--acento);
+  box-shadow: none; border-radius: var(--radio-md) var(--radio-md) 0 0;
+}
+
+#barra-superior .marco-acciones {
+  display: flex; align-items: center; gap: var(--e-2);
+  margin-left: 0; min-width: 0;
+}
+#barra-superior.marco-cabecera .buscador {
+  display: block; position: relative;
+  flex: 0 1 200px; width: 200px; min-width: 96px;
+  margin: 0; padding: 0; order: initial;
+}
+#barra-superior.marco-cabecera .buscador input {
+  width: 100%; height: 44px; min-height: 44px;
+  margin: 0; padding: 0 var(--e-3);
+  border: 1px solid var(--borde-control); border-radius: var(--radio-md);
+  background: var(--fondo-panel); color: var(--texto);
+  font: inherit; font-size: var(--t-sm);
+}
+#barra-superior.marco-cabecera .buscador input:focus-visible {
+  outline: var(--foco) solid var(--foco-color); outline-offset: 2px;
+}
+#barra-superior .marco-nav-buscar { display: flex; margin: 0; flex: 0 0 auto; }
+.marco-boton {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--e-2);
+  min-width: 44px; min-height: 44px; padding: 0 var(--e-2);
+  background: transparent; color: var(--texto); cursor: pointer;
+  border: 1px solid var(--borde-control); border-radius: var(--radio-md);
+  font: inherit; text-decoration: none;
+}
+.marco-boton:hover { background: var(--fondo-suave); color: var(--acento-tinta); }
+.marco-boton svg { width: 20px; height: 20px; flex: none; }
+.marco-boton[aria-current="page"] { color: var(--acento-tinta); border-color: var(--acento); }
+
+#barra-superior #boton-tema {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--e-2);
+  width: auto; height: 44px; min-width: 44px; min-height: 44px;
+  padding: 0 var(--e-2); line-height: 1;
+  background: transparent; color: var(--texto); cursor: pointer;
+  border: 1px solid var(--borde-control); border-radius: var(--radio-md);
+  font: inherit;
+}
+#barra-superior #boton-tema:hover {
+  background: var(--fondo-suave); color: var(--acento-tinta); border-color: var(--borde-control);
+}
+#barra-superior #boton-tema[aria-pressed="true"] {
+  background: transparent; border-color: var(--borde-control); color: var(--texto);
+}
+#barra-superior #boton-tema svg { width: 20px; height: 20px; flex: none; }
+.marco-tema-texto { font-family: var(--sans); font-size: var(--t-xs); font-weight: 600; white-space: nowrap; }
+.marco-tema-sol { display: none; }
+html[data-tema="oscuro"] .marco-tema-sol { display: inline-flex; }
+html[data-tema="oscuro"] .marco-tema-luna { display: none; }
+
+#barra-superior #boton-menu {
+  display: none;
+  align-items: center; justify-content: center;
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  padding: 0; background: transparent; color: var(--texto); cursor: pointer;
+  border: 1px solid var(--borde-control); border-radius: var(--radio-md);
+}
+#barra-superior #boton-menu:hover { background: var(--fondo-suave); color: var(--acento-tinta); }
+#barra-superior #boton-menu svg { width: 20px; height: 20px; flex: none; }
+
+#barra-superior #resultados-busqueda {
+  position: absolute; left: 0; right: auto; top: calc(100% + 6px); z-index: 60;
+  min-width: 280px; max-width: min(28rem, calc(100vw - 48px));
+  background: var(--fondo-panel); color: var(--texto);
+  border: 1px solid var(--borde-control); border-radius: var(--radio-md);
+  box-shadow: var(--sombra); max-height: min(60vh, calc(100dvh - 8rem)); overflow: auto;
+}
+
+/* ── Pie ────────────────────────────────────────────────────────────────── */
+#pie {
+  grid-area: pie;
+  margin-top: var(--e-7);
+  padding: var(--e-4) var(--e-5) var(--e-5);
+  border-top: 1px solid var(--borde);
+  background: var(--fondo);
+  color: var(--texto-suave);
+}
+#pie .marco-pie-inner {
+  max-width: 1120px; margin: 0 auto;
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--e-1) var(--e-4);
+  color: var(--texto-suave); font-family: var(--sans); font-size: var(--t-xs);
+}
+#pie .marco-pie-inner a { color: var(--acento-tinta); font-weight: 600; text-decoration: none; }
+#pie .marco-pie-inner a:hover { text-decoration: underline; }
+#pie .pie-mas { max-width: 1120px; margin: var(--e-3) auto 0; font-size: var(--t-xs); color: var(--texto-suave); }
+#pie .pie-mas > summary {
+  display: inline-flex; align-items: center; min-height: 44px;
+  cursor: pointer; font-family: var(--sans); font-size: var(--t-xs);
+}
+#pie .pie-nav { max-width: 1120px; margin: var(--e-2) auto 0; }
+#pie .pie-nav h2 {
+  font-family: var(--sans); font-size: var(--t-xs); font-weight: 600;
+  text-transform: none; letter-spacing: 0; color: var(--texto);
+}
+
+/* ── Barra móvil ────────────────────────────────────────────────────────── */
+#barra-inferior.barra-inferior { display: none; }
+
+@media (max-width: 1100px) {
+  .marco-migas { display: none; }
+  .marco-tema-texto { display: none; }
+  .marco-fila { gap: var(--e-3); }
+}
+@media (max-width: 900px) {
+  .marco-fila { gap: var(--e-2); }
+  #barra-superior .marco-nav { gap: 0; }
+  #barra-superior .marco-nav a { padding: 0 var(--e-2); font-size: var(--t-xs); }
+  #barra-superior .marco-nav-buscar { display: none; }
+  #barra-superior.marco-cabecera .buscador { flex: 0 1 140px; width: 140px; min-width: 64px; }
+  #barra-superior #boton-menu { display: inline-flex; }
+  #barra-superior #resultados-busqueda {
+    position: fixed; left: 16px; right: 16px; top: 64px;
+    min-width: 0; max-width: none;
+  }
+  #lateral { top: 60px; }
+  #progreso-lectura { top: 60px; }
+}
+@media (max-width: 640px) {
+  .marco-fila { padding: 0 24px; gap: var(--e-2); }
+  #barra-superior .marco-marca { font-size: 1.2rem; }
+  #barra-superior .marco-nav { display: none; }
+  #barra-superior .marco-acciones { flex: 1 1 auto; justify-content: flex-end; margin-left: auto; gap: var(--e-1); }
+  #barra-superior.marco-cabecera .buscador { flex: 1 1 auto; width: auto; min-width: 0; max-width: none; }
+  #barra-superior #boton-tema { padding: 0; }
+  #barra-superior #resultados-busqueda { left: 12px; right: 12px; top: 64px; }
+  #barra-inferior.barra-inferior {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+    background: var(--fondo-panel); border-top: 1px solid var(--borde-control);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  #barra-inferior.barra-inferior a {
+    flex: 1 1 0; min-height: 56px; min-width: 44px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    padding: var(--e-1);
+    color: var(--texto); text-decoration: none;
+    font-family: var(--sans); font-size: var(--t-xs); font-weight: 600;
+  }
+  #barra-inferior.barra-inferior a svg { width: 20px; height: 20px; }
+  #barra-inferior.barra-inferior a:hover { color: var(--acento-tinta); }
+  #barra-inferior.barra-inferior a[aria-current="page"] {
+    color: var(--acento-tinta); box-shadow: inset 0 3px 0 var(--acento);
+  }
+  #barra-inferior.barra-inferior a:focus-visible { outline: var(--foco) solid var(--foco-color); outline-offset: -3px; }
+  body { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 359px) {
+  .marco-fila { padding: 0 16px; }
+  #barra-superior .marco-marca { font-size: 1.05rem; }
+}
+@media (max-width: 700px) {
+  #pie .marco-pie-inner a { min-height: 44px; display: inline-flex; align-items: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .marco-marca, .marco-nav a, .marco-boton { transition: none; }
+}

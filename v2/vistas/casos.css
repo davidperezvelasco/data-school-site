@@ -1,0 +1,143 @@
+/* Vista: casos (`#/casos`): indice de los siete casos reales y verificacion global.
+   Solo tokens de la identidad (var(--*)); sin colores ni tamanos base propios. */
+.casos-indice { background: var(--fondo); color: var(--texto); }
+.casos-figura { background: var(--fondo-panel); border: 1px solid var(--borde); border-radius: var(--radio); }
+
+#principal .casos-indice .casos-migas {
+  position: static;
+  margin: 0 0 var(--e-3);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--sans);
+  font-size: var(--t-xs);
+  letter-spacing: normal;
+  color: var(--texto-suave);
+}
+#principal .casos-indice .casos-migas a { color: var(--texto-suave); }
+#principal .casos-indice .casos-migas a:hover { color: var(--acento-tinta); }
+
+#principal .casos-indice h1 {
+  font-family: var(--serif);
+  font-size: var(--t-h1);
+  line-height: 1.15;
+  margin: 0 0 var(--e-3);
+}
+#principal .casos-indice h2 {
+  border-top: 0;
+  padding-top: 0;
+  margin-top: 0;
+}
+#principal .casos-indice h2::before { content: none; }
+
+#principal .casos-indice p { max-width: none; }
+#principal .casos-indice .lead {
+  font-family: var(--serif);
+  font-size: var(--t-lg);
+  line-height: 1.4;
+  margin: 0 0 var(--e-3);
+  max-width: 42em;
+}
+#principal .casos-indice .nota-fuentes {
+  font-size: var(--t-xs);
+  color: var(--texto-suave);
+  margin: 0 0 var(--e-5);
+  max-width: 56em;
+}
+
+.casos-indice .casos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--e-4);
+}
+.casos-indice .caso {
+  display: flex;
+  flex-direction: column;
+  gap: var(--e-3);
+  min-width: 0;
+  background: var(--fondo-panel);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-md);
+  padding: var(--e-4);
+}
+.casos-indice .caso-tag {
+  align-self: flex-start;
+  font-family: var(--sans);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--acento-tinta);
+  background: var(--acento-suave);
+  border-radius: var(--radio-full);
+  padding: var(--e-1) var(--e-3);
+}
+.casos-indice .caso-tag-simulado {
+  color: var(--texto);
+  background: var(--fondo-suave);
+  box-shadow: inset 0 0 0 1px var(--ambar);
+}
+#principal .casos-indice .caso h2 {
+  font-family: var(--serif);
+  font-size: var(--t-h2);
+  line-height: 1.25;
+  margin: 0;
+}
+.casos-indice .caso h2 a { color: var(--texto); text-decoration: none; }
+.casos-indice .caso h2 a:hover { color: var(--acento-tinta); text-decoration: underline; }
+#principal .casos-indice .caso-desc { margin: 0; color: var(--texto); }
+#principal .casos-indice .caso-cifra {
+  margin: var(--e-2) 0 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--e-2);
+}
+.casos-indice .caso-cifra .valor {
+  font-family: var(--serif);
+  font-size: var(--t-2xl);
+  font-weight: 700;
+  color: var(--acento-tinta);
+  line-height: 1.1;
+}
+.casos-indice .caso-cifra .unidad { font-size: var(--t-sm); color: var(--texto-suave); }
+#principal .casos-indice .caso-fuente { margin: 0; font-size: var(--t-xs); color: var(--texto-suave); }
+#principal .casos-indice .caso-nota { margin: 0; font-size: var(--t-xs); color: var(--texto-suave); }
+#principal .casos-indice .caso-aviso { margin: var(--e-2) 0 0; font-weight: 600; color: var(--ambar); }
+#principal .casos-indice .caso-enlace {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e-2);
+  min-height: var(--toque);
+  color: var(--acento-tinta);
+  font-weight: 700;
+  text-decoration: none;
+}
+.casos-indice .caso-enlace:hover { text-decoration: underline; }
+
+#principal .casos-indice .verificacion {
+  margin-top: var(--e-6);
+  border-top: 1px solid var(--borde);
+  padding-top: var(--e-4);
+}
+#principal .casos-indice .verificacion h2 {
+  font-family: var(--serif);
+  font-size: var(--t-h2);
+  margin: 0 0 var(--e-2);
+}
+#principal .casos-indice .verificacion p { max-width: 56em; }
+.casos-indice .verificacion ul { list-style: none; margin: 0; padding: 0; }
+#principal .casos-indice .verificacion li {
+  font-size: var(--t-sm);
+  color: var(--texto-suave);
+  padding: var(--e-1) 0;
+}
+.casos-indice .verificacion code {
+  font-family: var(--mono);
+  font-size: var(--t-xs);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  #principal .casos-indice h1 { font-size: var(--t-h1); }
+  .casos-indice .caso { padding: var(--e-4); }
+}

@@ -1,0 +1,29 @@
+{
+  "generado": "2026-12-15T20:12:59.148Z",
+  "paquete": "@duckdb/duckdb-wasm",
+  "version": "1.32.0",
+  "apacheArrow": "17.0.0",
+  "bundle": "eh (1 hilo, sin COOP/COEP)",
+  "ficheros": [
+    {
+      "nombre": "duckdb-api.js",
+      "bytes": 227492,
+      "sha256": "b6a6913fee6e9fcd2a0aa23da74e50c8da6f02424c29b69bc340d2ecc173bed2"
+    },
+    {
+      "nombre": "duckdb-browser-eh.worker.js",
+      "bytes": 772759,
+      "sha256": "f8ab72b6b90b3ad83077d47426d4a99d5d9a4c7e07cba1a2be37d655adc7c1ab"
+    },
+    {
+      "nombre": "duckdb-eh.wasm",
+      "bytes": 34242586,
+      "sha256": "4c221bfa59c11f24dbd750e70c90b9252eca6eec5633936e6a2ec766e55fd879"
+    },
+    {
+      "nombre": "AVISOS-LICENCIAS.txt",
+      "bytes": 683,
+      "sha256": "ffd24962d406f7dc955b5669dde12d7d9ee9681acba68d289298ca0d58035876"
+    }
+  ]
+}

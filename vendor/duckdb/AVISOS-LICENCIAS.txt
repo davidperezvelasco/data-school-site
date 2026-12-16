@@ -1,0 +1,10 @@
+Componentes de terceros incluidos en duckdb-api.js, duckdb-browser-eh.worker.js y duckdb-eh.wasm
+
+- @duckdb/duckdb-wasm 1.32.0 — licencia MIT — Copyright (c) DuckDB Foundation y colaboradores.
+  https://github.com/duckdb/duckdb-wasm  (el binario duckdb-eh.wasm incluye DuckDB, también MIT: https://duckdb.org)
+- apache-arrow 17.0.0 — licencia Apache-2.0 — The Apache Software Foundation.
+- flatbuffers 24.12.23 — licencia Apache-2.0 — Google Inc.
+- tslib 2.9.1 — licencia 0BSD — Microsoft Corp.
+
+Los textos completos de las licencias están en los paquetes npm correspondientes
+(node_modules/*/LICENSE*) y deben copiarse al aviso legal del portal antes de publicar.
