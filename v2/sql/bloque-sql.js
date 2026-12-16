@@ -211,7 +211,9 @@
         }
         estado.textContent = "Ejecutando la consulta…";
         contenedor.setAttribute("data-bloque-sql-estado", "ejecutando");
-        var resultado = await motor.ejecutar(editor.value, opciones.limite ? { limite: opciones.limite } : undefined);
+        var opcionesMotor = { aislar: true };
+        if (opciones.limite) opcionesMotor.limite = opciones.limite;
+        var resultado = await motor.ejecutar(editor.value, opcionesMotor);
         var msTotal = Math.round((((global.performance && performance.now) ? performance.now() : Date.now()) - inicio) * 10) / 10;
         if (resultado.error) {
           pintarError(resultado.error);

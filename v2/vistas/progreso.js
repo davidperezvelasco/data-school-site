@@ -5,7 +5,17 @@
   if (typeof window === "undefined" || !window.V2) return;
 
   var vivo = false;
+  var montaje = 0;
   var raiz = null;
+  var perfilActivo = null;
+  var BASES = [
+    "aprender.v1.progreso",
+    "aprender.v1.srs",
+    "aprender.v1.pref",
+    "aprender.v1.dias",
+    "aprender.v1.ultimo",
+    "aprender.v1.intentos"
+  ];
 
   function esc(v) {
     return String(v == null ? "" : v)
@@ -13,8 +23,15 @@
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
-  function perfil() {
+  function perfilPagina() {
+    try {
+      if (window.DataSchoolUI && typeof window.DataSchoolUI.perfilActivo === "function") return window.DataSchoolUI.perfilActivo() || "";
+    } catch (e) { /* usar almacen */ }
     try { return localStorage.getItem("aprender.perfil") || ""; } catch (e) { return ""; }
+  }
+
+  function perfil() {
+    return perfilActivo === null ? perfilPagina() : perfilActivo;
   }
 
   function clave(base) {
@@ -22,11 +39,29 @@
     return base + (p ? "." + p : "");
   }
 
+  function clavesActivas() {
+    var p = perfil();
+    var mapa = {};
+    BASES.forEach(function (base) { mapa[base + (p ? "." + p : "")] = base; });
+    return mapa;
+  }
+
+  function esFechaISO(s) {
+    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    var p = s.split("-").map(Number);
+    var d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+    return d.getUTCFullYear() === p[0] && d.getUTCMonth() === p[1] - 1 && d.getUTCDate() === p[2];
+  }
+
   function leer(base, fallback) {
     try {
       var raw = localStorage.getItem(clave(base));
       return raw ? JSON.parse(raw) : fallback;
     } catch (e) { return fallback; }
+  }
+
+  function esObjeto(v) {
+    return !!v && typeof v === "object" && !Array.isArray(v);
   }
 
   function rutasDatos() {
@@ -72,8 +107,7 @@
     var R = rutasDatos();
     var progreso = leer("aprender.v1.progreso", {});
     var intentos = leer("aprender.v1.intentos", {});
-    var ultimo = null;
-    try { ultimo = localStorage.getItem(clave("aprender.v1.ultimo")); } catch (e) { ultimo = null; }
+    var ultimo = leer("aprender.v1.ultimo", null);
     var cs = conceptos();
     var todos = Object.keys(cs);
     var global = resumen(todos, progreso);
@@ -89,7 +123,7 @@
       var s = R.SALIDAS[slug] || {};
       return htmlTarjeta(s.nombre || slug, s.rol || "", s.ids || [], progreso);
     }).join("");
-    var perfilNombre = perfil() || "local";
+    var perfilNombre = perfil() || "invitado";
     return '<div class="v2-progreso" data-v2-progreso="1">' +
       '<div class="migas"><a href="#/">Inicio</a> › Progreso</div>' +
       "<h1>Tu progreso</h1>" +
@@ -98,32 +132,36 @@
         '<h2>En conjunto</h2>' +
         '<p class="progreso-cifra"><strong>' + global.vistos + "</strong> / " + global.total + " conceptos vistos, <strong>" + global.dominados + "</strong> dominados</p>" +
         '<div class="progreso-barra" role="progressbar" aria-label="Progreso total" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + global.pct + '"><span style="width:' + global.pct + '%"></span></div>' +
-        '<p class="nota-pie">' + nIntentos + " respuestas de quiz registradas" + (nIntentos ? ", " + Math.round((aciertos / nIntentos) * 100) + "% correctas" : "") + "</p>" +
-        (ultimo && cs[ultimo] ? '<p class="nota-pie">Última ficha abierta: <a href="#/c/' + encodeURIComponent(ultimo) + '">' + esc(cs[ultimo].t) + "</a></p>" : "") +
+        '<p class="nota-pie">' + nIntentos + (nIntentos === 1 ? " respuesta" : " respuestas") + " de quiz registradas (últimas 5 por pregunta)" + (nIntentos ? ", " + Math.round((aciertos / nIntentos) * 100) + "% correctas" : "") + "</p>" +
+        (typeof ultimo === "string" && cs[ultimo] ? '<p class="nota-pie">Última ficha abierta: <a href="#/c/' + encodeURIComponent(ultimo) + '">' + esc(cs[ultimo].t) + "</a></p>" : "") +
         '<p class="acciones-fila"><a class="boton" href="#/repaso">Repasar preguntas</a></p>' +
       "</section>" +
       '<section><h2>Tronco común</h2><div class="progreso-rejilla">' + htmlTarjeta("Tronco común", "La base compartida por las cuatro salidas.", R.TRONCO_IDS || [], progreso) + "</div></section>" +
       '<section><h2>Por salida</h2><div class="progreso-rejilla">' + salidas + "</div></section>" +
       '<section class="progreso-acciones">' +
         "<h2>Exportar e importar</h2>" +
-        '<p class="nota-pie">Descarga tus datos locales en un JSON o recupera una copia anterior. Solo se importan claves de progreso de Data School.</p>' +
+        '<p class="nota-pie">La copia incluye solo tus datos de estudio del perfil local <strong>' + esc(perfilNombre) + "</strong> (progreso, repaso, intentos, preferencias, días y última ficha). No incluye datos de otros perfiles, colas, cachés ni claves ajenas. Al importar se sustituyen esas claves del perfil: las que no traiga la copia se eliminan.</p>" +
         '<p class="acciones-fila">' +
           '<button type="button" class="boton primario" id="progreso-exportar">Exportar mis datos</button>' +
-          '<label class="boton" for="progreso-importar-archivo">Importar copia</label>' +
-          '<input id="progreso-importar-archivo" type="file" accept="application/json,.json" class="visualmente-oculto">' +
+          '<button type="button" class="boton" id="progreso-importar">Importar copia</button>' +
+          '<input id="progreso-importar-archivo" type="file" accept="application/json,.json" hidden>' +
         "</p>" +
+        '<div id="progreso-confirmar" class="progreso-confirmar" hidden></div>' +
         '<p id="progreso-estado" role="status" class="nota-pie"></p>' +
       "</section>" +
     "</div>";
   }
 
   function exportar() {
+    var activas = clavesActivas();
     var datos = { version: 1, exportado: new Date().toISOString(), perfil: perfil(), claves: {} };
+    var n = 0;
     try {
-      for (var i = 0; i < localStorage.length; i++) {
-        var k = localStorage.key(i);
-        if (k && (k === "aprender.perfil" || k.indexOf("aprender.v1.") === 0)) datos.claves[k] = localStorage.getItem(k);
-      }
+      Object.keys(activas).forEach(function (k) {
+        var v = localStorage.getItem(k);
+        if (v !== null) { datos.claves[k] = v; n++; }
+      });
+      if (!n) return { ok: false, mensaje: "No hay datos de estudio que exportar todavía." };
       var blob = new Blob([JSON.stringify(datos, null, 2)], { type: "application/json" });
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
@@ -133,75 +171,310 @@
       a.click();
       a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-      return { ok: true, mensaje: "Copia exportada: data-school-progreso.json" };
+      return { ok: true, mensaje: "Copia exportada: data-school-progreso.json (solo perfil " + (perfil() || "invitado") + ")." };
     } catch (e) {
       return { ok: false, mensaje: "No se pudo exportar la copia en este navegador." };
     }
   }
 
-  function importarTexto(texto) {
-    var datos;
-    try { datos = JSON.parse(texto); }
-    catch (e) { return { ok: false, mensaje: "El archivo no es un JSON válido." }; }
-    if (!datos || typeof datos !== "object" || !datos.claves || typeof datos.claves !== "object") {
-      return { ok: false, mensaje: "El archivo no tiene el formato de copia de Data School." };
-    }
-    var escritas = 0;
-    try {
-      Object.keys(datos.claves).forEach(function (k) {
-        if (k !== "aprender.perfil" && k.indexOf("aprender.v1.") !== 0) return;
-        if (typeof datos.claves[k] !== "string") return;
-        localStorage.setItem(k, datos.claves[k]);
-        escritas++;
-      });
-    } catch (e) {
-      return { ok: false, mensaje: "No se pudo guardar la copia en este navegador." };
-    }
-    return { ok: true, mensaje: "Copia importada: " + escritas + " claves restauradas." };
+  function progresoValido(v) {
+    if (!esObjeto(v)) return false;
+    return Object.keys(v).every(function (id) {
+      var r = v[id];
+      if (!esObjeto(r)) return false;
+      if ("visto" in r && typeof r.visto !== "boolean") return false;
+      if ("dominado" in r && typeof r.dominado !== "boolean") return false;
+      if ("ts" in r && !(typeof r.ts === "number" && isFinite(r.ts))) return false;
+      if ("leido" in r) {
+        var l = r.leido;
+        if (!esObjeto(l) || !(typeof l.ts === "number" && isFinite(l.ts)) || !(typeof l.segundos === "number" && isFinite(l.segundos) && l.segundos >= 0)) return false;
+      }
+      if ("practica" in r) {
+        var p = r.practica;
+        if (!esObjeto(p)) return false;
+        var ranuras = Object.keys(p);
+        for (var j = 0; j < ranuras.length; j++) {
+          var e = p[ranuras[j]];
+          if (!esObjeto(e)) return false;
+          if (!(typeof e.ts === "number" && isFinite(e.ts) && e.ts >= 0)) return false;
+          if ("resuelto" in e && typeof e.resuelto !== "boolean") return false;
+          if ("pista" in e && typeof e.pista !== "boolean") return false;
+          if ("solucion" in e && typeof e.solucion !== "boolean") return false;
+          if ("autoevaluacion" in e && typeof e.autoevaluacion !== "string" && typeof e.autoevaluacion !== "boolean") return false;
+        }
+      }
+      if ("aplazado" in r) {
+        var a = r.aplazado;
+        if (!esObjeto(a) || !esFechaISO(a.hasta)) return false;
+        if ("ts" in a && !(typeof a.ts === "number" && isFinite(a.ts))) return false;
+        if ("motivo" in a && typeof a.motivo !== "string") return false;
+      }
+      return true;
+    });
   }
 
-  function conectar(principal) {
+  function srsValido(v) {
+    if (!esObjeto(v)) return false;
+    return Object.keys(v).every(function (k) {
+      var t = v[k];
+      if (!esObjeto(t)) return false;
+      if (!esFechaISO(t.venc)) return false;
+      if (!(typeof t.ef === "number" && isFinite(t.ef) && t.ef >= 1.3)) return false;
+      if (!(typeof t.iv === "number" && isFinite(t.iv) && t.iv >= 0)) return false;
+      var enteros = ["reps", "aciertos", "fallos"];
+      for (var n = 0; n < enteros.length; n++) {
+        var c = enteros[n];
+        if (!(typeof t[c] === "number" && Number.isInteger(t[c]) && t[c] >= 0)) return false;
+      }
+      if ("ultimo" in t && !esFechaISO(t.ultimo)) return false;
+      if ("dias" in t) {
+        if (!Array.isArray(t.dias) || t.dias.length > 60 || !t.dias.every(esFechaISO)) return false;
+        if (new Set(t.dias).size !== t.dias.length) return false;
+      }
+      return true;
+    });
+  }
+
+  function intentosValido(v) {
+    if (!esObjeto(v)) return false;
+    return Object.keys(v).every(function (k) {
+      var lista = v[k];
+      if (!Array.isArray(lista) || lista.length === 0 || lista.length > 5) return false;
+      return lista.every(function (it) {
+        if (!esObjeto(it)) return false;
+        if (typeof it.correcta !== "boolean") return false;
+        if (!esFechaISO(it.fecha)) return false;
+        if (!("elegida" in it) || (it.elegida !== null && typeof it.elegida !== "string" && typeof it.elegida !== "number")) return false;
+        if (!("seguro" in it) || (it.seguro !== null && ["poco", "bastante", "mucho"].indexOf(it.seguro) < 0)) return false;
+        if (!(typeof it.segundos === "number" && isFinite(it.segundos) && it.segundos >= 0)) return false;
+        if ("id" in it && typeof it.id !== "string") return false;
+        if ("ayuda" in it && !(typeof it.ayuda === "number" && Number.isInteger(it.ayuda) && it.ayuda >= 0)) return false;
+        if ("confianza" in it && it.confianza !== null && ["baja", "media", "alta"].indexOf(it.confianza) < 0) return false;
+        if ("revision" in it && typeof it.revision !== "string") return false;
+        if ("justificacion" in it && typeof it.justificacion !== "string") return false;
+        if ("estado" in it && it.estado !== null && typeof it.estado !== "string") return false;
+        return true;
+      });
+    });
+  }
+
+  function prefValido(v) {
+    if (!esObjeto(v)) return false;
+    var numeros = ["repasoDia", "objetivoDia", "intentosMax", "diasAbandono", "pendientesMax"];
+    for (var n = 0; n < numeros.length; n++) {
+      var c = numeros[n];
+      if (c in v && !(typeof v[c] === "number" && Number.isInteger(v[c]) && v[c] >= 1)) return false;
+    }
+    if ("horasDia" in v && !(typeof v.horasDia === "number" && isFinite(v.horasDia) && v.horasDia > 0)) return false;
+    if ("examen" in v && v.examen !== "" && v.examen !== null && !esFechaISO(v.examen)) return false;
+    if ("modoRespuesta" in v && ["inmediata", "diferida", "interactiva"].indexOf(v.modoRespuesta) < 0) return false;
+    if ("modoSesion" in v && ["inmediata", "diferida", "interactiva"].indexOf(v.modoSesion) < 0) return false;
+    if ("cualCuenta" in v && ["mejor", "ultima", "primera", "media"].indexOf(v.cualCuenta) < 0) return false;
+    var booleanos = ["seguridadDeclarada", "avisarPrerequisitos"];
+    for (var b = 0; b < booleanos.length; b++) {
+      if (booleanos[b] in v && typeof v[booleanos[b]] !== "boolean") return false;
+    }
+    return Object.keys(v).every(function (k) {
+      var x = v[k];
+      return typeof x === "string" || typeof x === "boolean" || (typeof x === "number" && isFinite(x)) || x === null;
+    });
+  }
+
+  function diasValido(v) {
+    if (!esObjeto(v)) return false;
+    return Object.keys(v).every(function (k) {
+      return esFechaISO(k) && typeof v[k] === "number" && Number.isInteger(v[k]) && v[k] >= 0;
+    });
+  }
+
+  function valorValido(base, texto) {
+    var v;
+    try { v = JSON.parse(texto); } catch (e) { return false; }
+    if (base === "aprender.v1.ultimo") return v === null || typeof v === "string";
+    if (base === "aprender.v1.progreso") return progresoValido(v);
+    if (base === "aprender.v1.srs") return srsValido(v);
+    if (base === "aprender.v1.intentos") return intentosValido(v);
+    if (base === "aprender.v1.dias") return diasValido(v);
+    if (base === "aprender.v1.pref") return prefValido(v);
+    return false;
+  }
+
+  function validarCopia(datos) {
+    if (!esObjeto(datos)) return { ok: false, mensaje: "El archivo no tiene el formato de copia de Data School." };
+    if (datos.version !== 1) return { ok: false, mensaje: "La copia no corresponde a la versión 1 de Data School." };
+    if (!esObjeto(datos.claves)) return { ok: false, mensaje: "La copia no contiene claves de progreso." };
+    var nombres = Object.keys(datos.claves);
+    if (!nombres.length) return { ok: false, mensaje: "La copia está vacía." };
+    var activas = clavesActivas();
+    for (var i = 0; i < nombres.length; i++) {
+      var k = nombres[i];
+      if (!Object.prototype.hasOwnProperty.call(activas, k)) {
+        return { ok: false, mensaje: "La copia contiene claves que no pertenecen a este perfil o no son de progreso." };
+      }
+      if (typeof datos.claves[k] !== "string" || !valorValido(activas[k], datos.claves[k])) {
+        return { ok: false, mensaje: "La copia tiene datos inválidos en " + k + "." };
+      }
+    }
+    return { ok: true, claves: datos.claves, destino: perfil() || "invitado" };
+  }
+
+  function aplicarCopia(validada) {
+    if (perfilPagina() !== perfil()) {
+      return { ok: false, mensaje: "El perfil activo cambió; vuelve a abrir Progreso para importar la copia en el perfil correcto." };
+    }
+    var activas = clavesActivas();
+    var previos = {};
+    var objetivo = validada.claves;
+    try {
+      Object.keys(activas).forEach(function (k) { previos[k] = localStorage.getItem(k); });
+    } catch (e) {
+      return { ok: false, mensaje: "No se pudo leer el estado actual; no se ha modificado nada." };
+    }
+    var alteradas = [];
+    try {
+      Object.keys(activas).forEach(function (k) {
+        if (!Object.prototype.hasOwnProperty.call(objetivo, k)) {
+          localStorage.removeItem(k);
+          alteradas.push(k);
+        }
+      });
+      Object.keys(objetivo).forEach(function (k) {
+        localStorage.setItem(k, objetivo[k]);
+        alteradas.push(k);
+      });
+      Object.keys(activas).forEach(function (k) {
+        var esperado = Object.prototype.hasOwnProperty.call(objetivo, k) ? objetivo[k] : null;
+        if (localStorage.getItem(k) !== esperado) throw new Error("verificación");
+      });
+    } catch (e) {
+      // Liberar solo las claves que se han tocado y restaurar sus valores previos; las demás
+      // no se borran nunca. La instantánea se leyó completa antes de empezar.
+      alteradas.forEach(function (k) { try { localStorage.removeItem(k); } catch (ignorado) { /* nada */ } });
+      alteradas.forEach(function (k) {
+        if (previos[k] !== null) {
+          try { localStorage.setItem(k, previos[k]); } catch (ignorado) { /* se verifica abajo */ }
+        }
+      });
+      var conservado = Object.keys(activas).every(function (k) {
+        try { return localStorage.getItem(k) === previos[k]; } catch (ignorado) { return false; }
+      });
+      return {
+        ok: false,
+        mensaje: conservado
+          ? "No se pudo guardar la copia en este navegador; se conservó el estado anterior."
+          : "No se pudo guardar la copia ni restaurar todo el estado anterior. Revisa tu copia."
+      };
+    }
+    try {
+      if (window.DataSchoolUI && typeof window.DataSchoolUI.refrescarAprendizaje === "function") window.DataSchoolUI.refrescarAprendizaje();
+    } catch (e) { /* el monolito se refresca al entrar */ }
+    var nClaves = Object.keys(objetivo).length;
+    return { ok: true, mensaje: "Copia importada al perfil " + validada.destino + ": " + nClaves + (nClaves === 1 ? " clave restaurada." : " claves restauradas.") };
+  }
+
+  function conectar(principal, mio) {
     raiz = principal.querySelector(".v2-progreso");
     if (!raiz) return;
     var estado = raiz.querySelector("#progreso-estado");
+    var confirmar = raiz.querySelector("#progreso-confirmar");
+    var archivo = raiz.querySelector("#progreso-importar-archivo");
+    var botonImportar = raiz.querySelector("#progreso-importar");
+    var pendiente = null;
+    function vigente() { return vivo && mio === montaje && raiz && raiz.isConnected; }
+    function limpiarConfirmacion() {
+      pendiente = null;
+      if (confirmar) { confirmar.hidden = true; confirmar.innerHTML = ""; }
+    }
+    function cerrarConfirmacionYEnfocar() {
+      limpiarConfirmacion();
+      if (botonImportar && botonImportar.isConnected) botonImportar.focus();
+    }
     var boton = raiz.querySelector("#progreso-exportar");
     if (boton) boton.addEventListener("click", function () {
+      if (!vigente()) return;
       var r = exportar();
       if (estado) estado.textContent = r.mensaje;
     });
-    var archivo = raiz.querySelector("#progreso-importar-archivo");
-    if (archivo) archivo.addEventListener("change", function () {
-      var f = archivo.files && archivo.files[0];
-      if (!f) return;
-      var lector = new FileReader();
-      lector.onload = function () {
-        var r = importarTexto(String(lector.result || ""));
-        if (estado) estado.textContent = r.mensaje;
-        if (r.ok) {
-          var principalNuevo = raiz.parentNode;
-          if (principalNuevo) {
-            principalNuevo.innerHTML = htmlVista();
-            conectar(principalNuevo);
-            var estadoNuevo = principalNuevo.querySelector("#progreso-estado");
-            if (estadoNuevo) estadoNuevo.textContent = r.mensaje;
+    if (botonImportar && archivo) {
+      botonImportar.addEventListener("click", function () {
+        if (!vigente()) return;
+        archivo.value = "";
+        archivo.click();
+      });
+      archivo.addEventListener("change", function () {
+        var f = archivo.files && archivo.files[0];
+        if (!f) return;
+        limpiarConfirmacion();
+        if (estado) estado.textContent = "Leyendo la copia…";
+        var lector = new FileReader();
+        lector.onload = function () {
+          if (!vigente()) return;
+          var validada = validarCopia((function () {
+            try { return JSON.parse(String(lector.result || "")); } catch (e) { return null; }
+          })());
+          if (!validada.ok) {
+            if (estado) {
+              estado.textContent = validada.mensaje;
+              estado.tabIndex = -1;
+              try { estado.focus(); } catch (e) { estado.focus(); }
+            }
+            archivo.value = "";
+            return;
           }
-        }
-      };
-      lector.onerror = function () { if (estado) estado.textContent = "No se pudo leer el archivo."; };
-      lector.readAsText(f);
-    });
+          pendiente = validada;
+          if (estado) estado.textContent = "";
+          confirmar.innerHTML = '<p><strong>Importar copia en el perfil local «' + esc(validada.destino) + '»</strong></p>' +
+            '<p class="nota-pie">Se sustituirán tus datos de estudio de este perfil: las claves de la copia se restauran y las que no traiga se eliminan. Los datos de otros perfiles no se tocan.</p>' +
+            '<p class="acciones-fila"><button type="button" class="boton primario" id="progreso-confirmar-si">Confirmar importación</button>' +
+            '<button type="button" class="boton" id="progreso-confirmar-no">Cancelar</button></p>';
+          confirmar.hidden = false;
+          var si = confirmar.querySelector("#progreso-confirmar-si");
+          var no = confirmar.querySelector("#progreso-confirmar-no");
+          if (si) si.focus();
+          if (no) no.addEventListener("click", cerrarConfirmacionYEnfocar);
+          if (si) si.addEventListener("click", function () {
+            if (!pendiente || !vigente()) return;
+            var r = aplicarCopia(pendiente);
+            if (!r.ok) {
+              limpiarConfirmacion();
+              if (estado) {
+                estado.textContent = r.mensaje;
+                estado.tabIndex = -1;
+                try { estado.focus(); } catch (e) { estado.focus(); }
+              }
+              archivo.value = "";
+              return;
+            }
+            var principalNuevo = raiz.parentNode;
+            if (principalNuevo) {
+              principalNuevo.innerHTML = htmlVista();
+              conectar(principalNuevo, mio);
+              var estadoNuevo = principalNuevo.querySelector("#progreso-estado");
+              if (estadoNuevo) {
+                estadoNuevo.textContent = r.mensaje;
+                estadoNuevo.tabIndex = -1;
+                try { estadoNuevo.focus(); } catch (e) { estadoNuevo.focus(); }
+              }
+            }
+          });
+        };
+        lector.onerror = function () { if (vigente() && estado) estado.textContent = "No se pudo leer el archivo."; };
+        lector.readAsText(f);
+      });
+    }
   }
 
   function montar(pintado) {
     var principal = pintado && pintado.principal;
     if (!principal) return;
+    var mio = ++montaje;
     vivo = true;
+    perfilActivo = perfilPagina();
     principal.innerHTML = htmlVista();
-    raiz = principal.querySelector(".v2-progreso");
-    conectar(principal);
+    conectar(principal, mio);
   }
 
-  function desmontar() { vivo = false; raiz = null; }
+  function desmontar() { vivo = false; montaje++; perfilActivo = null; raiz = null; }
 
   window.V2.registrar("progreso", { montar: montar, desmontar: desmontar });
 })();

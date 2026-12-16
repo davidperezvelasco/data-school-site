@@ -179,6 +179,18 @@
     return n;
   }
 
+  // Tablas que crea un bloque SQL (para aislar ejemplos que redefinen `pedidos` u otras tablas
+  // entre sí). Cada bloque verificable es independiente; la conexión compartida no lo era.
+  function tablasCreadas(sql) {
+    var out = [], vistas = Object.create(null);
+    var re = /create\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+)?table\s+(?:if\s+not\s+exists\s+)?(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*))/gi, m;
+    while ((m = re.exec(String(sql)))) {
+      var nombre = String(m[1] || m[2] || '').trim();
+      if (nombre && !vistas[nombre]) { vistas[nombre] = true; out.push(nombre); }
+    }
+    return out;
+  }
+
   // ---------- API pÃºblica ----------
   function iniciar(opciones) {
     opciones = opciones || {};
@@ -274,6 +286,13 @@
       }
       try {
         var t1 = ahora();
+        if (opciones.aislar) {
+          var creadas = tablasCreadas(sql);
+          for (var ic = 0; ic < creadas.length; ic++) {
+            if (S.tablas[creadas[ic]]) continue;
+            try { await S.con.query('DROP TABLE IF EXISTS ' + comillas(creadas[ic])); } catch (eDrop) { /* nada */ }
+          }
+        }
         var limiteMs = opciones.timeoutMs === undefined ? TIMEOUT_MS : opciones.timeoutMs, reloj = null;
         var consulta = S.con.query(String(sql)), tabla;
         if (limiteMs > 0) {

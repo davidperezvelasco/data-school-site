@@ -201,6 +201,8 @@
     const heading = principal.querySelector('h1');
     // El aviso de conexión NO va entre el titular y el primer párrafo: rompe la lectura.
     // Se deja al final del contenido, y la gestión completa vive en «Mi progreso».
+    // Un solo panel por vista: las vistas v2 pueden pedir la conexión antes y después de pintar.
+    principal.querySelectorAll('[data-offline-resource]').forEach((previo) => { if (previo !== panel) previo.remove(); });
     principal.append(panel);
     let controller = null;
     const paint = async (message = '') => {

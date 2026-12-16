@@ -45,3 +45,4 @@
 @media (max-width: 760px) {
   .temario-columnas { grid-template-columns: minmax(0, 1fr); }
 }
+.temario-ver-nivel:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }

@@ -5,6 +5,8 @@
   if (typeof window === "undefined" || !window.V2) return;
 
   var vivo = false;
+  var montaje = 0;
+  var controlador = null;
   var conjuntosCache = null;
   var raiz = null;
 
@@ -90,14 +92,11 @@
     } catch (e) { return []; }
   }
 
-  function htmlDetalle(c, csvTexto) {
-    var cols = (c.columnas || []).map(function (col) {
-      return "<tr><td><code>" + esc(col.nombre) + "</code></td><td>" + esc(col.tipo || "") + "</td><td>" + esc(col.unidad || "—") + "</td></tr>";
-    }).join("");
+  function htmlPreview(c, csvTexto) {
     var filas = parseCsv(csvTexto);
     var cabecera = filas.length ? filas[0] : (c.columnas || []).map(function (col) { return col.nombre; });
     var datos = filas.slice(1, 6);
-    var vista = '<div class="tabla"><table class="datasets-vista-previa"><caption>Primeras 5 filas de ' + esc(c.titulo) + '</caption>' +
+    return '<div class="tabla"><table class="datasets-vista-previa"><caption>Primeras 5 filas de ' + esc(c.titulo) + '</caption>' +
       "<thead><tr>" + cabecera.map(function (h) { return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead>" +
       "<tbody>" + datos.map(function (f) {
         return "<tr>" + cabecera.map(function (_, i) {
@@ -106,6 +105,15 @@
         }).join("") + "</tr>";
       }).join("") + "</tbody></table></div>" +
       '<p class="nota-pie">5 filas de ' + esc(c.filas) + "; el fichero completo se descarga arriba.</p>";
+  }
+
+  function htmlDetalle(c, csvTexto, errorCsv) {
+    var cols = (c.columnas || []).map(function (col) {
+      return "<tr><td><code>" + esc(col.nombre) + "</code></td><td>" + esc(col.tipo || "") + "</td><td>" + esc(col.unidad || "—") + "</td></tr>";
+    }).join("");
+    var vista = csvTexto == null
+      ? '<p role="alert">No se pudo cargar la vista previa del CSV; el diccionario y la descarga siguen disponibles.</p><p><button type="button" class="boton" id="datasets-reintentar-csv">Reintentar vista previa</button></p>'
+      : htmlPreview(c, csvTexto);
     var tablaSql = tablaSqlDe(c.id);
     var sqlDataset = "SELECT * FROM " + tablaSql + " LIMIT 10;";
     var usados = proyectosCon(c.id);
@@ -139,11 +147,14 @@
     var principal = pintado && pintado.principal;
     var arg = pintado && pintado.arg ? String(pintado.arg) : "";
     if (!principal) return;
+    var mio = ++montaje;
     vivo = true;
     raiz = null;
+    if (controlador) { try { controlador.abort(); } catch (e) { /* nada */ } controlador = null; }
+    function vigente() { return vivo && mio === montaje && principal.isConnected; }
     principal.innerHTML = '<div class="v2-datasets"><p class="nota-pie">Cargando datos…</p></div>';
     cargarConjuntos().then(function (lista) {
-      if (!vivo) return;
+      if (!vigente()) return;
       if (!arg) {
         principal.innerHTML = htmlCatalogo(lista);
         raiz = principal.querySelector(".v2-datasets");
@@ -154,24 +165,70 @@
         principal.innerHTML = '<div class="v2-datasets"><div class="migas"><a href="#/">Inicio</a> › <a href="#/datasets">Datos</a></div><div class="estado-error" role="alert"><h1>No existe el conjunto «' + esc(arg) + '»</h1><p>No hay ningún dataset con ese identificador.</p><p><a class="boton" href="#/datasets">Volver al catálogo</a></p></div></div>';
         return;
       }
-      return fetch(c.fichero).then(function (r) {
-        if (!r.ok) throw new Error("No se pudo leer el CSV");
-        return r.text();
-      }).then(function (texto) {
-        if (!vivo) return;
+      var pintar = function (texto) {
+        if (!vigente()) return;
         principal.innerHTML = htmlDetalle(c, texto);
         raiz = principal.querySelector(".v2-datasets");
+        var reintentar = principal.querySelector("#datasets-reintentar-csv");
+        if (reintentar) reintentar.addEventListener("click", function () { cargarCsv(c, principal, mio, true); });
         if (window.DataSchoolUI && typeof window.DataSchoolUI.cargarBloqueSql === "function") {
           window.DataSchoolUI.cargarBloqueSql(principal);
         }
-      });
+      };
+      cargarCsv(c, principal, mio, false, pintar);
     }).catch(function () {
-      if (!vivo) return;
+      if (!vigente()) return;
       principal.innerHTML = '<div class="v2-datasets"><p role="alert">No se pudieron cargar los datos. Comprueba la conexión e inténtalo de nuevo.</p><p><a class="boton" href="#/datasets">Volver al catálogo</a></p></div>';
     });
   }
 
-  function desmontar() { vivo = false; raiz = null; }
+  function cargarCsv(c, principal, mio, soloVista, pintarDetalle) {
+    if (controlador) { try { controlador.abort(); } catch (e) { /* nada */ } }
+    var ctrl = new AbortController();
+    controlador = ctrl;
+    fetch(c.fichero, { signal: ctrl.signal }).then(function (r) {
+      if (!r.ok) throw new Error("No se pudo leer el CSV");
+      return r.text();
+    }).then(function (texto) {
+      if (!vivo || mio !== montaje || !principal.isConnected || ctrl.signal.aborted) return;
+      if (soloVista) {
+        var cont = principal.querySelector("#datasets-vista-previa");
+        if (cont) cont.innerHTML = htmlPreview(c, texto);
+        var boton = principal.querySelector("#datasets-reintentar-csv");
+        if (boton) boton.remove();
+        return;
+      }
+      if (pintarDetalle) pintarDetalle(texto);
+    }).catch(function (error) {
+      if (error && error.name === "AbortError") return;
+      if (!vivo || mio !== montaje || !principal.isConnected) return;
+      if (soloVista) {
+        var cont = principal.querySelector("#datasets-vista-previa");
+        if (cont) cont.innerHTML = '<p role="alert">No se pudo cargar la vista previa del CSV; el diccionario y la descarga siguen disponibles.</p><p><button type="button" class="boton" id="datasets-reintentar-csv">Reintentar vista previa</button></p>';
+        var boton = principal.querySelector("#datasets-reintentar-csv");
+        if (boton) boton.addEventListener("click", function () { cargarCsv(c, principal, mio, true); });
+        return;
+      }
+      var fallo = function () {
+        if (!vigenteDetalle(principal)) return;
+        principal.innerHTML = htmlDetalle(c, null, true);
+        raiz = principal.querySelector(".v2-datasets");
+        var reintentar = principal.querySelector("#datasets-reintentar-csv");
+        if (reintentar) reintentar.addEventListener("click", function () { cargarCsv(c, principal, mio, false, function (texto) { if (vivo && mio === montaje && principal.isConnected) { principal.innerHTML = htmlDetalle(c, texto); raiz = principal.querySelector(".v2-datasets"); if (window.DataSchoolUI && window.DataSchoolUI.cargarBloqueSql) window.DataSchoolUI.cargarBloqueSql(principal); } }); });
+        if (window.DataSchoolUI && typeof window.DataSchoolUI.cargarBloqueSql === "function") window.DataSchoolUI.cargarBloqueSql(principal);
+      };
+      fallo();
+    });
+  }
+
+  function vigenteDetalle(principal) { return vivo && principal && principal.isConnected; }
+
+  function desmontar() {
+    vivo = false;
+    montaje++;
+    if (controlador) { try { controlador.abort(); } catch (e) { /* nada */ } controlador = null; }
+    raiz = null;
+  }
 
   window.V2.registrar("datasets", { montar: montar, desmontar: desmontar });
 })();

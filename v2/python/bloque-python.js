@@ -1,7 +1,8 @@
 /* Bloque Python reutilizable de Data School v2.
    Pinta un editor y un botón «Ejecutar»; Pyodide NO se descarga hasta que se
    pulsa «Ejecutar». El intérprete se carga en un Worker para no congelar la
-   página y se corta si tarda demasiado. API: window.BloquePython.mejorar(). */
+   página y se corta si tarda demasiado. API: window.BloquePython.mejorar(),
+   window.BloquePython.limpiar(raiz). */
 (function (global) {
   "use strict";
   if (!global || global.BloquePython) return;
@@ -23,7 +24,7 @@
     return b;
   }
 
-  function montarEditor(codigo) {
+  function montarEditor(codigo, botonAbrir) {
     var panel = document.createElement("div");
     panel.className = "bloque-python";
     panel.setAttribute("data-bloque-python-montado", "1");
@@ -57,6 +58,7 @@
     var estado = document.createElement("p");
     estado.className = "bloque-python-estado";
     estado.setAttribute("role", "status");
+    estado.setAttribute("aria-live", "polite");
     panel.appendChild(estado);
 
     var salida = document.createElement("pre");
@@ -68,28 +70,46 @@
     var pendiente = null;
     var temporizador = null;
     var siguienteId = 0;
+    var limpiado = false;
 
     function cerrarWorker() {
+      if (temporizador) { clearTimeout(temporizador); temporizador = null; }
+      pendiente = null;
       if (worker) {
         try { worker.terminate(); } catch (error) { /* ya terminado */ }
       }
       worker = null;
-      if (temporizador) { clearTimeout(temporizador); temporizador = null; }
-      pendiente = null;
     }
 
     function terminar(texto, ok) {
       if (temporizador) { clearTimeout(temporizador); temporizador = null; }
       pendiente = null;
-      ejecutar.disabled = false;
+      if (!limpiado) ejecutar.disabled = false;
       estado.textContent = ok ? "Listo" : texto;
-      if (ok) {
-        salida.hidden = false;
-        salida.textContent = texto || "(sin salida)";
-      } else {
-        salida.hidden = false;
-        salida.textContent = texto;
+      salida.hidden = false;
+      salida.textContent = ok ? (texto || "(sin salida)") : texto;
+    }
+
+    function resetear(mensaje) {
+      cerrarWorker();
+      ejecutar.disabled = false;
+      estado.textContent = mensaje || "";
+      salida.hidden = true;
+      salida.textContent = "";
+    }
+
+    function cerrarPanel() {
+      resetear("");
+      panel.hidden = true;
+      if (botonAbrir) botonAbrir.setAttribute("aria-expanded", "false");
+      if (botonAbrir && botonAbrir.isConnected) {
+        try { botonAbrir.focus(); } catch (error) { /* sin foco */ }
       }
+    }
+
+    function limpiar() {
+      limpiado = true;
+      cerrarWorker();
     }
 
     function asegurarWorker() {
@@ -116,20 +136,30 @@
       salida.hidden = true;
       var id = ++siguienteId;
       pendiente = id;
-      var w = asegurarWorker();
+      var w;
+      try {
+        w = asegurarWorker();
+      } catch (error) {
+        terminar("No se pudo iniciar el intérprete de Python en este navegador.", false);
+        return;
+      }
       temporizador = setTimeout(function () {
         if (!pendiente) return;
         cerrarWorker();
         terminar("La ejecución superó el tiempo máximo y se ha detenido.", false);
       }, TIMEOUT_MS);
-      w.postMessage({ id: id, code: editor.value || "" });
+      try {
+        w.postMessage({ id: id, code: editor.value || "" });
+      } catch (error) {
+        cerrarWorker();
+        terminar("No se pudo iniciar el intérprete de Python en este navegador.", false);
+      }
     });
 
-    cerrar.addEventListener("click", function () {
-      cerrarWorker();
-      panel.hidden = true;
-    });
+    cerrar.addEventListener("click", cerrarPanel);
 
+    panel.__bloquePythonLimpiar = limpiar;
+    panel.__bloquePythonCerrar = cerrarPanel;
     return panel;
   }
 
@@ -144,23 +174,38 @@
       var acciones = document.createElement("div");
       acciones.className = "bloque-python-invocar";
       var abrir = crearBoton("Ejecutar en navegador", "boton bloque-python-abrir");
+      abrir.setAttribute("aria-expanded", "false");
       acciones.appendChild(abrir);
       var panel = null;
       abrir.addEventListener("click", function () {
         if (!panel) {
-          panel = montarEditor(codigo.textContent || codigo.innerText || "");
+          panel = montarEditor(codigo.textContent || codigo.innerText || "", abrir);
           panel.hidden = true;
           acciones.parentNode.insertBefore(panel, acciones.nextSibling);
         }
-        panel.hidden = !panel.hidden;
-        if (!panel.hidden) {
+        if (panel.hidden) {
+          panel.hidden = false;
+          abrir.setAttribute("aria-expanded", "true");
           var editor = panel.querySelector("textarea");
           if (editor) editor.focus();
+        } else {
+          panel.__bloquePythonCerrar();
+          abrir.setAttribute("aria-expanded", "false");
         }
       });
       if (caja.parentNode) caja.parentNode.insertBefore(acciones, caja.nextSibling);
     });
   }
 
-  global.BloquePython = { mejorar: mejorar };
+  function limpiar(raiz) {
+    raiz = raiz || document;
+    if (!raiz || !raiz.querySelectorAll) return;
+    Array.prototype.forEach.call(raiz.querySelectorAll("[data-bloque-python-montado]"), function (panel) {
+      if (typeof panel.__bloquePythonLimpiar === "function") {
+        try { panel.__bloquePythonLimpiar(); } catch (error) { /* sin worker */ }
+      }
+    });
+  }
+
+  global.BloquePython = { mejorar: mejorar, limpiar: limpiar };
 })(typeof window !== "undefined" ? window : globalThis);

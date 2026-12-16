@@ -152,6 +152,18 @@
     intentos: claveDe("aprender.v1.intentos"),
     sesion: claveDe("aprender.v1.sesion"),
   };
+  // Claves de estudio exportables de ESTE perfil. La comparten la copia ordinaria y la de
+  // emergencia; nunca incluye otros perfiles, colas, manifiestos ni la clave `aprender.perfil`.
+  function clavesEstudioPerfil() {
+    return [
+      claveDe("aprender.v1.progreso"),
+      claveDe("aprender.v1.srs"),
+      claveDe("aprender.v1.pref"),
+      claveDe("aprender.v1.dias"),
+      claveDe("aprender.v1.ultimo"),
+      claveDe("aprender.v1.intentos"),
+    ];
+  }
 
   const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
@@ -228,11 +240,11 @@
     document.body.appendChild(caja);
     $("#bajar-copia").addEventListener("click", (ev) => {
       ev.preventDefault();
-      const copia = { momento: new Date().toISOString(), version: 1, claves: {} };
+      const copia = { momento: new Date().toISOString(), version: 1, perfil: PERFIL, claves: {} };
       try {
-        for (let n = 0; n < localStorage.length; n++) {
-          const k = localStorage.key(n);
-          if (k && k.startsWith("aprender.")) copia.claves[k] = localStorage.getItem(k);
+        for (const k of clavesEstudioPerfil()) {
+          const valor = localStorage.getItem(k);
+          if (valor !== null) copia.claves[k] = valor;
         }
       } catch { /* sin acceso: se baja lo que haya */ }
       const blob = new Blob([JSON.stringify(copia, null, 1)], { type: "application/json" });
@@ -270,6 +282,22 @@
   // T25 · Dudas. Cada una guarda a qué ficha y a qué sección pertenece, su estado y, si se resolvió,
   // la explicación. Borrar NO destruye: mueve a la papelera con la fecha, y a los 30 días se vacía.
   let dudas = leer("aprender.v1.dudas", {});
+
+  // Las vistas v2 escriben directamente en localStorage. Antes de usar el estado en el monolito
+  // (Repaso, Progreso, portada) hay que releerlo para no pisar lo que acaba de guardar la otra vista.
+  function refrescarAprendizaje() {
+    try {
+      progreso = leer(CLAVES.progreso, {});
+      srs = leer(CLAVES.srs, {});
+      dias = leer(CLAVES.dias, {});
+      ultimo = leer(CLAVES.ultimo, null);
+      intentos = leer(CLAVES.intentos, {});
+      pref = leer(CLAVES.pref, { tema: "auto", repasoDia: 20, objetivoDia: 20 });
+      notas = leer("aprender.v1.notas", {});
+      dudas = leer("aprender.v1.dudas", {});
+      favoritos = leer("aprender.v1.favoritos", {});
+    } catch (e) { /* almacén bloqueado: se conserva lo que había en memoria */ }
+  }
   const DIAS_PAPELERA = 30;
   // Reloj del módulo, en un solo sitio: una prueba puede controlarlo sin tocar el del sistema.
   const ahoraMs = () => Date.now();
@@ -385,6 +413,7 @@
   }
 
   function anotarRespuesta() {
+    dias = leer(CLAVES.dias, {});
     const h = hoyISO();
     dias[h] = (dias[h] || 0) + 1;
     escribir(CLAVES.dias, dias);
@@ -503,6 +532,7 @@
 
   // ── Progreso ──────────────────────────────────────────────────────────
   function marcar(id, campo, valor) {
+    progreso = leer(CLAVES.progreso, {});
     const actual = progreso[id] || {};
     if (valor === undefined) valor = !actual[campo];
     progreso[id] = { ...actual, [campo]: valor, ts: Date.now() };
@@ -2821,12 +2851,21 @@
   // El historial de intentos se guarda, pero es lo segundo que se mira: el estado ya se
   // puede calcular sin el. Aqui se recorta a los cinco ultimos en el momento de guardar,
   // que es donde hay que hacerlo: recortar al leer dejaria el fichero creciendo igual.
+  function nuevoIdIntento() {
+    try {
+      if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") return globalThis.crypto.randomUUID();
+    } catch (error) { /* sin crypto */ }
+    return "i" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+  }
+
   function apuntarIntento(clave, intento) {
+    intentos = leer(CLAVES.intentos, {});
     const lista = Array.isArray(intentos[clave]) ? intentos[clave] : [];
     // T26 · El intento guarda lo que hace falta para interpretarlo: de qué revisión del contenido
     // salió, cuánta ayuda se pidió, cuánta confianza se declaró y con qué justificación. Sin esto,
     // un acierto con tres pistas no se distingue de uno a la primera.
-    lista.push({
+    const guardado = {
+      id: typeof intento?.id === "string" && intento.id ? intento.id : nuevoIdIntento(),
       fecha: typeof intento?.fecha === "string" ? intento.fecha : hoyISO(),
       elegida: intento?.elegida ?? null,
       correcta: intento?.correcta === true,
@@ -2837,9 +2876,11 @@
       confianza: ["baja", "media", "alta"].includes(intento?.confianza) ? intento.confianza : null,
       justificacion: typeof intento?.justificacion === "string" ? intento.justificacion : "",
       estado: typeof intento?.estado === "string" ? intento.estado : null,
-    });
+    };
+    lista.push(guardado);
     intentos[clave] = lista.slice(-TOPE_INTENTOS);
     escribir(CLAVES.intentos, intentos);
+    return guardado;
   }
 
   // ── Marcas que se ganan usando el portal, no pulsando un boton ────────
@@ -2847,6 +2888,7 @@
   const segundosEntre = (a, b) => Math.max(0, Math.min(600, Math.round((b - a) / 1000)));
 
   function marcarLeido(id, segundos) {
+    progreso = leer(CLAVES.progreso, {});
     const reg = progreso[id] && typeof progreso[id] === "object" && !Array.isArray(progreso[id]) ? progreso[id] : {};
     const antes = leerLeido(reg)?.segundos || 0;
     // Se guarda el maximo: una relectura corta no puede quitar lo que ya se habia cumplido.
@@ -3153,7 +3195,13 @@
   // intervalo es un hecho, y el intento que lo produce es el ULTIMO, siempre. Si esta funcion
   // mirara la preferencia, insistir hasta acertar alargaria el repaso y dejaria de servir.
   function programar(clave, acerto, seguro) {
-    const t = srs[clave] || { ef: 2.5, iv: 0, reps: 0, aciertos: 0, fallos: 0 };
+    srs = leer(CLAVES.srs, {});
+    const t = srs[clave] && typeof srs[clave] === "object" && !Array.isArray(srs[clave]) ? { ...srs[clave] } : { ef: 2.5, iv: 0, reps: 0, aciertos: 0, fallos: 0 };
+    if (!(typeof t.ef === "number" && isFinite(t.ef) && t.ef >= 1.3)) t.ef = 2.5;
+    if (!(typeof t.iv === "number" && isFinite(t.iv) && t.iv >= 0)) t.iv = 0;
+    if (!(typeof t.reps === "number" && Number.isInteger(t.reps) && t.reps >= 0)) t.reps = 0;
+    if (!(typeof t.aciertos === "number" && Number.isInteger(t.aciertos) && t.aciertos >= 0)) t.aciertos = 0;
+    if (!(typeof t.fallos === "number" && Number.isInteger(t.fallos) && t.fallos >= 0)) t.fallos = 0;
     const calidad = calidadDe(acerto, seguro);
     // El intervalo lo calcula `intervaloDe`, que es la MISMA cuenta que se usa para poder
     // demostrar sin navegador lo que va a pasar. Antes esta funcion tenia su propia copia con el
@@ -3239,7 +3287,19 @@
     return { vencidas, nuevas, aplazadas: aplazadasVigentes(progreso, dia) };
   }
 
-  // ── Utilidades de vista ───────────────────────────────────────────────
+  function proximaElegible(dia) {
+    const fechas = [];
+    for (const c of orden) {
+      if (!progreso[c.id]?.visto) continue;
+      if (leerAplazado(progreso[c.id], dia)) continue;
+      for (const clave of tarjetasDe(c.id)) {
+        const t = srs[clave];
+        if (t && esFechaISO(t.venc)) fechas.push(t.venc);
+      }
+    }
+    return fechas.sort()[0] || null;
+  }
+
   const pastillaNivel = (n) => `<span class="pastilla nivel-${n}">${esc(n)}</span>`;
   const pastillasRutas = (rutas) => rutas.map((r) => `<a class="pastilla ruta" href="#/ruta/${r}">${esc(P.rutas[r]?.sigla || "")} ${esc(P.rutas[r]?.nombre || r)}</a>`).join("");
 
@@ -5460,14 +5520,15 @@
       la pregunta entra en el repaso. Un acierto del que no
       estabas seguro vuelve pronto; uno del que estabas seguro, tarde.</p>`;
     if (!cola.length) {
-      const proxima = Object.values(srs).map((t) => t.venc).sort()[0];
+      const proxima = proximaElegible(hoyISO());
+      const hayTarjetas = Object.keys(srs).length > 0;
       return `<div class="migas"><a href="#/">Inicio</a> › Repaso</div>
         <h1>Repaso</h1>
         <p>No hay preguntas pendientes ahora mismo.</p>
         ${aplazadas.length ? `<p class="nota-pie">${aplazadas.length === 1 ? "Tienes 1 ficha aplazada" : `Tienes ${aplazadas.length} fichas aplazadas`}:
           la primera vuelve el ${esc(aplazadas[0].hasta)}. Hasta entonces sus preguntas no entran en esta cola
           a propósito, y su historial sigue guardado.</p>` : ""}
-        ${proxima ? `<p class="nota-pie">La siguiente vence el ${proxima}.</p>` : `<p class="nota-pie">Marca conceptos como <strong>vistos</strong> y sus preguntas entrarán en la cola.</p>`}
+        ${proxima ? `<p class="nota-pie">La siguiente vence el ${esc(proxima)}.</p>` : (hayTarjetas ? `<p class="nota-pie">Hay preguntas programadas en fichas que aún no están marcadas como <strong>vistas</strong>; márcalas como vistas para que entren en la cola.</p>` : `<p class="nota-pie">Marca conceptos como <strong>vistos</strong> y sus preguntas entrarán en la cola.</p>`)}
         <p><a class="boton" href="#/progreso">Ver mi progreso</a></p>
         ${selectorModo}
         ${politica}`;
@@ -6515,14 +6576,14 @@
           // La explicacion se enseña cuando la pregunta ha terminado: en inmediata siempre, en
           // interactiva cuando ya no queda nada que intentar.
           if (exp && terminada) exp.hidden = false;
-          apuntarIntento(clave, { elegida, correcta: acerto, segundos });
+          const intentoGuardado = apuntarIntento(clave, { elegida, correcta: acerto, segundos });
           // El repaso se programa UNA vez por pregunta, con el ultimo intento: con reintentos,
           // programar en cada uno contaria tres repasos por insistir tres veces en la misma.
-          const r = acerto || terminada ? programar(clave, acerto, null) : null;
+          const r = acerto || terminada ? (pedirSeguridad ? null : programar(clave, acerto, null)) : null;
           pintarIntentos();
           const pie = document.createElement("p");
           pie.className = "quiz-pie";
-          if (pieSeguridad(pie, clave, q, acerto, elegida)) {
+          if (pieSeguridad(pie, clave, q, acerto, elegida, intentoGuardado && intentoGuardado.id)) {
             bloque.appendChild(pie);
             pintarIntentos();
             actualizarLateral();
@@ -6547,7 +6608,7 @@
        * no hay que poner el pie de siempre: la calidad todavia no se ha decidido, y decir el plazo
        * antes de saber la seguridad seria decir una cifra que va a cambiar.
        */
-      function pieSeguridad(pie, clave, q, acerto, elegida) {
+      function pieSeguridad(pie, clave, q, acerto, elegida, idIntento) {
         if (!pedirSeguridad) return false;
         cajaSeguridad.hidden = false;
         pie.innerHTML = "";
@@ -6556,10 +6617,16 @@
           <p class="quiz-pie" id="seguridad-efecto" hidden></p>`;
         $$("[data-seguridad]", cajaSeguridad).forEach((b) => b.addEventListener("click", () => {
           const seguro = b.dataset.seguridad;
-          // La seguridad se apunta en el ULTIMO intento, que es el que programa el repaso.
-          const historial2 = intentos[clave];
-          if (Array.isArray(historial2) && historial2.length) historial2[historial2.length - 1] = { ...historial2[historial2.length - 1], seguro };
-          escribir(CLAVES.intentos, intentos);
+          // Releer el historial y actualizar SOLO el intento de esta respuesta (puede haber
+          // llegado otro intento de la misma pregunta desde otra pestaña).
+          intentos = leer(CLAVES.intentos, {});
+          const historial2 = Array.isArray(intentos[clave]) ? intentos[clave].slice() : [];
+          let idx2 = idIntento ? historial2.findIndex((it) => it && it.id === idIntento) : -1;
+          if (idx2 >= 0) {
+            historial2[idx2] = { ...historial2[idx2], seguro };
+            intentos[clave] = historial2.slice(-TOPE_INTENTOS);
+            escribir(CLAVES.intentos, intentos);
+          }
           const calidad = calidadDe(acerto, seguro);
           const r = programar(clave, acerto, seguro);
           $$("[data-seguridad]", cajaSeguridad).forEach((x) => { x.disabled = true; if (x === b) x.classList.add("activo"); });
@@ -7569,8 +7636,8 @@
         // El intento se guarda en los DOS casos, y la respuesta tambien: el historial es lo que
         // permite reconstruir despues que se respondio. Lo que cambia entre modos es cuando se
         // AÑADE a la lista, que en interactiva es cuando la pregunta termina.
-        apuntarIntento(clave, { elegida, correcta: acerto, seguro: null, segundos });
-        respuestas[clave] = { elegida, correcta: acerto, seguro: null, segundos };
+        const intentoA = apuntarIntento(clave, { elegida, correcta: acerto, seguro: null, segundos });
+        respuestas[clave] = { elegida, correcta: acerto, seguro: null, segundos, intentoId: intentoA && intentoA.id };
         if (acerto) aciertosSesion++;
         // El repaso se programa con el ULTIMO intento y una sola vez por pregunta: con reintentos,
         // programar en cada uno contaria tres repasos de la misma pregunta por insistir tres veces.
@@ -7581,7 +7648,7 @@
         // puede hacer con un intervalo. Lo que si se enseña ya es el juicio: quien acaba de
         // responder tiene derecho a saber si era esa.
         if (pedirSeguridad && (modo2 === "inmediata" || acerto)) {
-          respuestas[clave] = { elegida, correcta: acerto, seguro: null, segundos };
+          respuestas[clave] = { elegida, correcta: acerto, seguro: null, segundos, intentoId: intentoA && intentoA.id };
           revelar(contenedor, q, clave, acerto, null, true);
           return;
         }
@@ -7673,10 +7740,17 @@
           // es la unica forma de que decir «me lo he jugado» cambie el plazo en vez de ser un adorno.
           const intento = respuestas[clave];
           if (intento) intento.seguro = seguro;
-          const historial = intentos[clave];
-          if (!Array.isArray(historial) || !historial.length) apuntarIntento(clave, { elegida: r_ ? r_.elegida : null, correcta: acerto, seguro, segundos: r_ ? r_.segundos : 0 });
-          else historial[historial.length - 1] = { ...historial[historial.length - 1], seguro };
-          escribir(CLAVES.intentos, intentos);
+          // Releer y actualizar SOLO el intento de esta respuesta: otra pestaña puede haber
+          // añadido intentos a la misma pregunta mientras la seguridad estaba pendiente.
+          intentos = leer(CLAVES.intentos, {});
+          const historial = Array.isArray(intentos[clave]) ? intentos[clave].slice() : [];
+          const idIntento = r_ && r_.intentoId;
+          let idx = idIntento ? historial.findIndex((it) => it && it.id === idIntento) : -1;
+          if (idx >= 0) {
+            historial[idx] = { ...historial[idx], seguro };
+            intentos[clave] = historial.slice(-TOPE_INTENTOS);
+            escribir(CLAVES.intentos, intentos);
+          }
           const calidad = calidadDe(acerto, seguro);
           const res = programar(clave, acerto, seguro);
           $$("[data-seguridad]", v).forEach((x) => { x.disabled = true; if (x === b) x.classList.add("activo"); });
@@ -8002,7 +8076,7 @@
     }
   }
 
-  try { window.DataSchoolUI = { ...(window.DataSchoolUI || {}), prepararMedidasUI, cargarBloqueSql }; } catch (e) { /* sin ventana */ }
+  try { window.DataSchoolUI = { ...(window.DataSchoolUI || {}), prepararMedidasUI, cargarBloqueSql, refrescarAprendizaje, perfilActivo: () => PERFIL }; } catch (e) { /* sin ventana */ }
 
   function rutaActual() {
     let h = (location.hash || "#/").replace(/^#\/?/, "");
@@ -8820,6 +8894,7 @@ async function render() {
     await cargarEvaluacion();
     if (mioRender !== renderTurno) return;
     const { vista, arg } = rutaActual();
+    refrescarAprendizaje();
     // Fuera de las lecciones, el árbol lateral sobra: la portada y el temario organizan por
     // niveles. Se marca en el body para que el CSS decida, sin duplicar la regla en cada vista.
     document.body.dataset.vista = vista;
@@ -10142,7 +10217,7 @@ python verificar.py   # 14 comprobaciones, VERDE</code></pre></div>
       <header class="cabecera-ejemplo">
         <p class="rotulo-ejemplo">Sobre el proyecto</p>
         <h1>Quién está detrás</h1>
-        <p class="resumen-ficha">Soy David. Data School es un proyecto personal para aprender datos e IA construyendo algo que se pueda abrir y comprobar: 464 fichas, 63 paquetes descargables y cada cifra con su verificador.</p>
+        <p class="resumen-ficha">Soy David. Data School es un proyecto personal para aprender datos e IA construyendo algo que se pueda abrir y comprobar: 467 fichas, 63 paquetes descargables y cada cifra con su verificador.</p>
       </header>
       <article class="articulo-ejemplo">
         <h2>Qué busco</h2>
@@ -10216,7 +10291,7 @@ python verificar.py   # 14 comprobaciones, VERDE</code></pre></div>
           <li><strong>P73 · Coste del falso positivo</strong> — una regla de fraude que no compensa con el margen supuesto. <a href="#/proyectos/P73">Ficha</a>.</li>
         </ul>
         <h2>Formación</h2>
-        <p><strong>Temario Data School</strong> (464 fichas, 63 paquetes): estadística, SQL, ingeniería de datos, machine learning, finanzas cuantitativas y BI. Formación autodidacta documentada y verificada; no es un título oficial.</p>
+        <p><strong>Temario Data School</strong> (467 fichas, 63 paquetes): estadística, SQL, ingeniería de datos, machine learning, finanzas cuantitativas y BI. Formación autodidacta documentada y verificada; no es un título oficial.</p>
         <h2>Contacto</h2>
         <p>A través del <a href="#/portfolio">portfolio</a> y del repositorio del sitio. Disponible para prácticas de Business Analyst.</p>
         <p class="nota-pie">Este CV es una versión de proyectos, sin datos personales de contacto publicados. Para una copia, imprime esta página y guárdala como PDF.</p>

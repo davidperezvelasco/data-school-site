@@ -117,7 +117,11 @@
 
   function leerUltimoLeido(conceptos) {
     try {
-      var perfil = localStorage.getItem("aprender.perfil") || "";
+      var perfil = "";
+      try {
+        if (window.DataSchoolUI && typeof window.DataSchoolUI.perfilActivo === "function") perfil = window.DataSchoolUI.perfilActivo() || "";
+        else perfil = localStorage.getItem("aprender.perfil") || "";
+      } catch (errorPerfil) { perfil = ""; }
       var sufijo = perfil ? "." + perfil : "";
       var idUltimo = null;
       try {

@@ -16,3 +16,10 @@
 .bloque-python-acciones { margin: 0; }
 .bloque-python-estado { margin: 0; color: var(--texto-suave); font-size: var(--t-xs); }
 .bloque-python-salida { margin: 0; padding: .6rem; background: var(--fondo-suave); border: 1px solid var(--borde); border-radius: var(--radio); font-family: var(--mono); font-size: var(--t-xs); white-space: pre-wrap; overflow-x: auto; }
+.leccion-ejercicio { margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--borde); border-radius: var(--radio); background: var(--fondo-panel); }
+.leccion-ejercicio h2 { margin-top: 0; }
+.leccion-ejercicio-etiqueta { display: block; font-weight: 600; margin-bottom: .35rem; }
+.leccion-ejercicio-editor { width: 100%; min-height: 7rem; font-family: var(--mono); font-size: var(--t-sm); padding: .6rem; border: 1px solid var(--borde-control); border-radius: var(--radio); background: var(--fondo-suave); color: var(--texto); }
+.leccion-ejercicio-acciones { margin: .6rem 0; }
+.leccion-ejercicio-estado { margin: .4rem 0; }
+.quiz-veredicto { font-weight: 600; margin: .5rem 0 .25rem; }

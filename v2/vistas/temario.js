@@ -1,5 +1,5 @@
 /* Vista v2: temario (#/temario). Entrada por nivel, fases como vista secundaria
-   y lista filtrable de los 464 conceptos. */
+   y lista filtrable de los 467 conceptos. */
 (function () {
   "use strict";
   if (typeof window === "undefined" || !window.V2) return;
@@ -85,7 +85,7 @@
         "</article>";
     }
     var experto = cnt.experto
-      ? '<p class="temario-experto"><strong>' + cnt.experto + "</strong> de nivel experto, dentro de este bloque.</p>"
+      ? '<p class="temario-experto"><strong>' + cnt.experto + "</strong> de nivel experto: al filtrar Avanzado se muestran " + (cnt.avanzado + cnt.experto) + ".</p>"
       : "";
     return '<div class="temario-columnas">' +
       col("basico", "Básico", cnt.basico, "Sin requisitos: qué es un dato, cómo se mide y con qué se trabaja.") +
@@ -201,6 +201,11 @@
           '<button type="button" class="boton" data-temario-pagina="' + (vista.pagina + 1) + '"' + (vista.pagina >= paginas ? " disabled" : "") + '>Siguiente</button>';
       }
     }
+    if (raiz) {
+      Array.prototype.forEach.call(raiz.querySelectorAll("[data-temario-nivel]"), function (b) {
+        b.setAttribute("aria-pressed", String(vista.nivel === b.getAttribute("data-temario-nivel")));
+      });
+    }
   }
 
   function conectar(principal) {
@@ -234,7 +239,26 @@
       var pag = t.closest("[data-temario-pagina]");
       if (pag && !pag.disabled) {
         var n = parseInt(pag.getAttribute("data-temario-pagina"), 10);
-        if (Number.isFinite(n) && n >= 1) { vista.pagina = n; pintarLista(); }
+        if (Number.isFinite(n) && n >= 1) {
+          var direccion = n > vista.pagina ? "siguiente" : "anterior";
+          vista.pagina = n;
+          pintarLista();
+          var contPag = raiz.querySelector("#temario-paginacion");
+          var botones = contPag ? contPag.querySelectorAll("[data-temario-pagina]") : [];
+          var destino = null;
+          for (var i = 0; i < botones.length; i++) {
+            if (botones[i].disabled) continue;
+            var texto = (botones[i].textContent || "").toLowerCase();
+            if (direccion === "siguiente" && /siguiente/.test(texto)) destino = botones[i];
+            if (direccion === "anterior" && /anterior/.test(texto)) destino = botones[i];
+            if (!destino) destino = botones[i];
+          }
+          if (destino) destino.focus();
+          else {
+            var lista = raiz.querySelector("#temario-lista");
+            if (lista) { lista.tabIndex = -1; lista.focus(); }
+          }
+        }
       }
     });
     var fases = raiz.querySelector("#temario-fases");

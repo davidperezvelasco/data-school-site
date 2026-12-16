@@ -5,11 +5,13 @@
   if (typeof window === "undefined" || !window.V2) return;
 
   var vivo = false;
+  var montaje = 0;
   var raiz = null;
+  var principalActual = null;
   var pendientesFase = Object.create(null);
   var cargaPython = null;
 
-  function mejorarPython(principal) {
+  function mejorarPython(principal, mio) {
     if (!principal || !principal.querySelector(".codigo code.lenguaje-python")) return;
     if (window.BloquePython) {
       window.BloquePython.mejorar(principal);
@@ -27,8 +29,26 @@
       });
     }
     cargaPython.then(function (api) {
-      if (api && vivo && principal.isConnected) api.mejorar(principal);
+      if (api && vivo && mio === montaje && principal.isConnected) api.mejorar(principal);
     });
+  }
+
+  function notificarAprendizaje() {
+    try {
+      if (window.DataSchoolUI && typeof window.DataSchoolUI.refrescarAprendizaje === "function") window.DataSchoolUI.refrescarAprendizaje();
+    } catch (e) { /* el monolito se refresca al entrar */ }
+  }
+
+  function limpiarPython(principal) {
+    try {
+      if (principal && window.BloquePython && typeof window.BloquePython.limpiar === "function") window.BloquePython.limpiar(principal);
+    } catch (e) { /* sin componente */ }
+  }
+
+  function conectarOffline(principal, id, onChange) {
+    if (!window.Offline || typeof window.Offline.conectar !== "function") return;
+    Array.prototype.forEach.call(principal.querySelectorAll("[data-offline-resource]"), function (panel) { panel.remove(); });
+    window.Offline.conectar(principal, "concepto", id, onChange);
   }
 
   function esc(v) {
@@ -38,6 +58,9 @@
   }
 
   function perfil() {
+    try {
+      if (window.DataSchoolUI && typeof window.DataSchoolUI.perfilActivo === "function") return window.DataSchoolUI.perfilActivo() || "";
+    } catch (e) { /* usar almacen */ }
     try { return localStorage.getItem("aprender.perfil") || ""; } catch (e) { return ""; }
   }
 
@@ -95,9 +118,12 @@
     reg[campo] = valor;
     reg.ts = Date.now();
     if (campo === "dominado" && valor) reg.visto = true;
+    if (campo === "visto" && !valor && reg.dominado) reg.dominado = false;
     progreso[id] = reg;
     escribir("aprender.v1.progreso", progreso);
     escribir("aprender.v1.ultimo", id);
+    notificarAprendizaje();
+    return reg;
   }
 
   function dosDigitos(n) { return n < 10 ? "0" + n : String(n); }
@@ -146,11 +172,19 @@
     escribir("aprender.v1.srs", srs);
   }
 
+  function nuevoIdIntento() {
+    try {
+      if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
+    } catch (e) { /* sin crypto */ }
+    return "i" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+  }
+
   function registrarIntento(id, indice, elegida, correcta) {
     var intentos = leer("aprender.v1.intentos", {});
     var claveIntento = id + "#" + indice;
     var lista = Array.isArray(intentos[claveIntento]) ? intentos[claveIntento] : [];
     lista.push({
+      id: nuevoIdIntento(),
       fecha: hoyISO(),
       elegida: String(elegida),
       correcta: !!correcta,
@@ -165,6 +199,7 @@
     intentos[claveIntento] = lista.slice(-5);
     escribir("aprender.v1.intentos", intentos);
     programarRepaso(claveIntento, !!correcta);
+    notificarAprendizaje();
   }
 
   function copiarTexto(texto) {
@@ -208,8 +243,19 @@
           });
           var explicacion = quiz.querySelector(".quiz-explicacion");
           if (explicacion) explicacion.hidden = false;
+          var veredicto = quiz.querySelector(".quiz-veredicto");
+          if (!veredicto) {
+            veredicto = document.createElement("p");
+            veredicto.className = "quiz-veredicto nota-pie";
+            veredicto.setAttribute("role", "status");
+            veredicto.setAttribute("tabindex", "-1");
+            if (explicacion && explicacion.parentNode) explicacion.parentNode.insertBefore(veredicto, explicacion);
+            else quiz.appendChild(veredicto);
+          }
+          veredicto.textContent = correcta ? "Respuesta correcta." : "Respuesta incorrecta. Revisa la explicación.";
           quiz.setAttribute("data-respondida", "1");
           registrarIntento(id, indice, elegida, correcta);
+          try { veredicto.focus({ preventScroll: false }); } catch (e) { veredicto.focus(); }
         });
       });
     });
@@ -227,18 +273,22 @@
     });
 
     var acciones = principal.querySelectorAll("[data-marcar]");
+    function actualizarAcciones(reg) {
+      Array.prototype.forEach.call(acciones, function (b) {
+        var campo = b.getAttribute("data-marcar");
+        var activo = campo === "visto" ? !!(reg && (reg.visto || reg.dominado)) : !!(reg && reg[campo]);
+        b.classList.toggle("activo", activo);
+        b.textContent = campo === "visto" ? (activo ? "Visto" : "Marcar como visto") : (activo ? "Dominado" : "Marcar como dominado");
+        b.setAttribute("aria-pressed", String(activo));
+      });
+    }
     Array.prototype.forEach.call(acciones, function (boton) {
       boton.addEventListener("click", function () {
         var campo = boton.getAttribute("data-marcar");
         var progreso = leer("aprender.v1.progreso", {});
-        var actual = progreso[id] && progreso[id][campo];
-        marcar(id, campo, !actual);
-        var nuevo = leer("aprender.v1.progreso", {})[id] || {};
-        boton.classList.toggle("activo", !!nuevo[campo]);
-        boton.textContent = campo === "visto"
-          ? (nuevo.visto ? "Visto" : "Marcar como visto")
-          : (nuevo.dominado ? "Dominado" : "Marcar como dominado");
-        boton.setAttribute("aria-pressed", String(!!nuevo[campo]));
+        var actual = progreso[id] && (campo === "visto" ? (progreso[id].visto || progreso[id].dominado) : progreso[id][campo]);
+        var nuevo = marcar(id, campo, !actual);
+        actualizarAcciones(nuevo);
       });
     });
   }
@@ -251,13 +301,45 @@
       '<p class="acciones-fila"><a class="boton" href="#/temario">Volver al temario</a> <a class="boton" href="#/buscar">Buscar</a></p></div></div>';
   }
 
-  function htmlVista(id, cont) {
+  function vecinos(id, cont) {
+    var cs = conceptos();
     var lista = orden();
     var i = lista.findIndex(function (c) { return c.id === id; });
-    var ant = i > 0 ? lista[i - 1] : null;
-    var sig = i >= 0 && i < lista.length - 1 ? lista[i + 1] : null;
+    var prereqs = (cont && Array.isArray(cont.prerequisitos)) ? cont.prerequisitos : ((cs[id] && cs[id].p) || []);
+    var ant = null;
+    for (var k = 0; k < prereqs.length; k++) if (cs[prereqs[k]]) { ant = cs[prereqs[k]]; break; }
+    var sig = lista.filter(function (c) {
+      var ps = cs[c.id] && Array.isArray(cs[c.id].p) ? cs[c.id].p : [];
+      return c.id !== id && ps.indexOf(id) >= 0;
+    })[0] || null;
+    if (!ant) ant = i > 0 ? lista[i - 1] : null;
+    if (!sig) sig = i >= 0 && i < lista.length - 1 ? lista[i + 1] : null;
+    return { ant: ant, sig: sig };
+  }
+
+  function htmlEjercicioSql() {
+    return '<section class="leccion-ejercicio" id="ejercicio-sql" aria-labelledby="ejercicio-sql-titulo">' +
+      '<h2 id="ejercicio-sql-titulo">Ejercicio</h2>' +
+      '<p>Usa la tabla <code>pedidos</code> del ejemplo, con cinco filas. Escribe una consulta que devuelva <strong>los pedidos sin ciudad conocida</strong>, mostrando <code>id</code>, <code>cliente</code>, <code>importe</code>, <code>fecha</code> y <code>ciudad</code>, ordenados por fecha y, a igualdad de fecha, por id.</p>' +
+      '<p class="nota-pie">El esqueleto trae el error más común de esta lección. Corrige el filtro y pulsa «Comprobar consulta»: se ejecuta en tu navegador y se comparan columnas, filas, valores, nulos y orden. «Ver resultado esperado» muestra el resultado de referencia sin sustituir tu consulta.</p>' +
+      '<label class="leccion-ejercicio-etiqueta" for="ejercicio-sql-editor">Tu consulta SQL para el ejercicio</label>' +
+      '<textarea id="ejercicio-sql-editor" class="leccion-ejercicio-editor" rows="5" spellcheck="false">SELECT id, cliente, importe, fecha, ciudad\nFROM pedidos\nWHERE ciudad = NULL\nORDER BY fecha, id;</textarea>' +
+      '<p class="acciones-fila leccion-ejercicio-acciones">' +
+        '<button type="button" class="boton primario" id="ejercicio-sql-comprobar">Comprobar consulta</button>' +
+        '<button type="button" class="boton" id="ejercicio-sql-esperado">Ver resultado esperado</button>' +
+      '</p>' +
+      '<p class="leccion-ejercicio-estado nota-pie" id="ejercicio-sql-estado" role="status" aria-live="polite"></p>' +
+      '<div id="ejercicio-sql-resultado"></div>' +
+    '</section>';
+  }
+
+  function htmlVista(id, cont) {
+    var vec = vecinos(id, cont);
+    var ant = vec.ant;
+    var sig = vec.sig;
     var progreso = leer("aprender.v1.progreso", {});
     var reg = progreso[id] || {};
+    var visto = !!(reg.visto || reg.dominado);
     var h2s = [];
     var html = cont.html || "";
     var re = /<h2([^>]*)>([\s\S]*?)<\/h2>/gi;
@@ -276,7 +358,7 @@
       h2s.push({ id: idm[1], texto: texto });
     }
     var indice = h2s.map(function (h, n) {
-      return '<li><button type="button" class="indice-enlace" data-indice="' + esc(h.id) + '"><span class="indice-n">§' + (n + 1) + '</span>' + esc(h.texto) + "</button></li>";
+      return '<li><button type="button" class="indice-enlace" data-indice="' + esc(h.id) + '"><span class="indice-n">' + (n + 1) + '.</span>' + esc(h.texto) + "</button></li>";
     }).join("");
     var abierto = false;
     try { abierto = window.matchMedia("(min-width: 1100px)").matches; } catch (e) { abierto = false; }
@@ -310,8 +392,9 @@
         "</nav>" +
         '<article id="contenido-concepto">' + html + "</article>" +
       "</div>" +
+      (id === "sql-select-y-filtros" ? htmlEjercicioSql() : "") +
       '<div class="acciones-concepto">' +
-        '<button type="button" class="boton' + (reg.visto ? " activo" : "") + '" data-marcar="visto" aria-pressed="' + (reg.visto ? "true" : "false") + '">' + (reg.visto ? "Visto" : "Marcar como visto") + "</button>" +
+        '<button type="button" class="boton' + (visto ? " activo" : "") + '" data-marcar="visto" aria-pressed="' + (visto ? "true" : "false") + '">' + (visto ? "Visto" : "Marcar como visto") + "</button>" +
         '<button type="button" class="boton' + (reg.dominado ? " activo" : "") + '" data-marcar="dominado" aria-pressed="' + (reg.dominado ? "true" : "false") + '">' + (reg.dominado ? "Dominado" : "Marcar como dominado") + "</button>" +
         '<a class="boton" href="#/progreso">Ver mi progreso</a>' +
       "</div>" +
@@ -327,12 +410,146 @@
     "</div>";
   }
 
+  function conectarEjercicio(principal, id, mio) {
+    if (id !== "sql-select-y-filtros") return;
+    var panel = principal.querySelector("#ejercicio-sql");
+    if (!panel) return;
+    var editor = panel.querySelector("#ejercicio-sql-editor");
+    var boton = panel.querySelector("#ejercicio-sql-comprobar");
+    var botonEsperado = panel.querySelector("#ejercicio-sql-esperado");
+    var estado = panel.querySelector("#ejercicio-sql-estado");
+    var salida = panel.querySelector("#ejercicio-sql-resultado");
+    var esperado = {
+      columnas: ["id", "cliente", "importe", "fecha", "ciudad"],
+      filas: [
+        [2, "Luis", 80, "2024-01-06", null],
+        [5, "Luis", 45.25, "2024-01-06", null]
+      ]
+    };
+    var setupSql = "DROP TABLE IF EXISTS pedidos;\n" +
+      "CREATE TABLE pedidos (id INTEGER, cliente TEXT, importe DOUBLE, fecha DATE, ciudad TEXT);\n" +
+      "INSERT INTO pedidos VALUES\n" +
+      "  (1, 'Ana',   120.50, DATE '2024-01-05', 'Madrid'),\n" +
+      "  (2, 'Luis',   80.00, DATE '2024-01-06', NULL),\n" +
+      "  (3, 'Ana',   200.00, DATE '2024-01-06', 'Madrid'),\n" +
+      "  (4, 'Marta',   NULL, DATE '2024-01-07', 'Sevilla'),\n" +
+      "  (5, 'Luis',    45.25, DATE '2024-01-06', NULL);";
+    var motor = null;
+    var ocupado = false;
+
+    function vigente() { return vivo && mio === montaje && principal.isConnected; }
+
+    function tabla(columnas, filas) {
+      var html = '<div class="tabla"><table><thead><tr>' +
+        (columnas || []).map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") +
+        "</tr></thead><tbody>" +
+        (filas || []).map(function (f) {
+          return "<tr>" + f.map(function (v) { return "<td>" + (v === null || v === undefined ? "NULL" : esc(v)) + "</td>"; }).join("") + "</tr>";
+        }).join("") + "</tbody></table></div>";
+      return html;
+    }
+
+    function esNumeroFinito(v) { return typeof v === "number" && isFinite(v); }
+
+    function esFechaISO(s) {
+      if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+      var p = s.split("-").map(Number);
+      var d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+      return d.getUTCFullYear() === p[0] && d.getUTCMonth() === p[1] - 1 && d.getUTCDate() === p[2];
+    }
+
+    function coincide(resultado) {
+      if (!resultado || resultado.error) return false;
+      var cols = resultado.columnas || [];
+      if (cols.length !== esperado.columnas.length) return false;
+      for (var i = 0; i < cols.length; i++) if (String(cols[i]).toLowerCase() !== esperado.columnas[i]) return false;
+      var filas = resultado.filas || [];
+      if (filas.length !== esperado.filas.length) return false;
+      for (var r = 0; r < filas.length; r++) {
+        var fila = filas[r], exp = esperado.filas[r];
+        if (!fila || fila.length !== exp.length) return false;
+        if (!esNumeroFinito(fila[0]) || fila[0] !== exp[0]) return false;
+        if (typeof fila[1] !== "string" || fila[1] !== exp[1]) return false;
+        if (!esNumeroFinito(fila[2]) || Math.abs(fila[2] - exp[2]) > 1e-9) return false;
+        if (typeof fila[3] !== "string" || !esFechaISO(fila[3]) || fila[3] !== exp[3]) return false;
+        if (fila[4] !== null) return false;
+      }
+      return true;
+    }
+
+    function obtenerMotor() {
+      if (motor) return Promise.resolve(motor);
+      var apiPromise;
+      if (window.BloqueSQL) apiPromise = Promise.resolve(window.BloqueSQL);
+      else if (window.DataSchoolUI && typeof window.DataSchoolUI.cargarBloqueSql === "function") apiPromise = window.DataSchoolUI.cargarBloqueSql(principal).then(function () { return window.BloqueSQL; });
+      else apiPromise = new Promise(function (resolver) {
+        var script = document.createElement("script");
+        script.src = "v2/sql/bloque-sql.js";
+        script.async = true;
+        script.onload = function () { resolver(window.BloqueSQL || null); };
+        script.onerror = function () { script.remove(); resolver(null); };
+        document.head.appendChild(script);
+      });
+      return apiPromise.then(function (api) {
+        if (!api) throw new Error("No se pudo cargar el componente SQL.");
+        return api.cargarMotor().then(function (m) {
+          if (m.estado() !== "listo") return m.iniciar({ base: api.vendorUrl }).then(function () { return m; });
+          return m;
+        });
+      }).then(function (m) { if (vigente()) motor = m; return m; });
+    }
+
+    botonEsperado.addEventListener("click", function () {
+      if (!vigente()) return;
+      estado.textContent = "Resultado esperado del ejercicio (no sustituye tu consulta).";
+      salida.innerHTML = tabla(esperado.columnas, esperado.filas);
+    });
+
+    boton.addEventListener("click", function () {
+      if (ocupado || !vigente()) return;
+      ocupado = true;
+      boton.disabled = true;
+      estado.textContent = "Ejecutando tu consulta en el navegador…";
+      salida.innerHTML = "";
+      obtenerMotor().then(function (m) {
+        if (!vigente()) return null;
+        return m.ejecutar(setupSql).then(function (preparacion) {
+          if (preparacion && preparacion.error) throw new Error(preparacion.error);
+          if (!vigente()) return null;
+          return m.ejecutar(editor.value || "");
+        });
+      }).then(function (resultado) {
+        if (!vigente() || !resultado) return;
+        if (resultado.error) {
+          estado.textContent = "Error en la consulta: " + resultado.error;
+          return;
+        }
+        if (coincide(resultado)) {
+          estado.textContent = "Correcto: columnas, filas, valores, nulos y orden coinciden.";
+          salida.innerHTML = tabla(resultado.columnas, resultado.filas);
+        } else {
+          estado.textContent = "La consulta aún no cumple el enunciado: revisa las columnas, las filas, los valores nulos y el orden.";
+          if ((resultado.columnas || []).length) salida.innerHTML = '<p class="nota-pie">Tu resultado:</p>' + tabla(resultado.columnas, resultado.filas);
+        }
+      }).catch(function (error) {
+        if (!vigente()) return;
+        estado.textContent = "No se pudo comprobar la consulta: " + (error && error.message ? error.message : String(error));
+      }).then(function () {
+        ocupado = false;
+        if (vigente() && boton.isConnected) boton.disabled = false;
+      });
+    });
+  }
+
   function montar(pintado) {
     var principal = pintado && pintado.principal;
     var id = pintado && pintado.arg ? String(pintado.arg) : "";
     if (!principal) return;
+    var mio = ++montaje;
     vivo = true;
     raiz = null;
+    limpiarPython(principalActual);
+    principalActual = principal;
     var cs = conceptos();
     var meta = cs[id];
     if (!meta) {
@@ -340,9 +557,10 @@
       return;
     }
     escribir("aprender.v1.ultimo", id);
+    notificarAprendizaje();
     principal.innerHTML = '<div class="v2-leccion"><p class="nota-pie">Cargando la ficha…</p></div>';
     cargarFase(meta.fid).then(function () {
-      if (!vivo) return;
+      if (!vivo || mio !== montaje || !principal.isConnected) return;
       var cont = contenidoDe(id);
       if (!cont) {
         principal.innerHTML = htmlError(id);
@@ -351,18 +569,17 @@
       principal.innerHTML = htmlVista(id, cont);
       raiz = principal.querySelector(".v2-leccion");
       conectar(principal, id, cont);
+      conectarEjercicio(principal, id, mio);
       if (window.DataSchoolUI) {
         if (typeof window.DataSchoolUI.prepararMedidasUI === "function") window.DataSchoolUI.prepararMedidasUI(principal);
         if (typeof window.DataSchoolUI.cargarBloqueSql === "function" && principal.querySelector("[data-bloque-sql], .codigo code.lenguaje-sql")) {
           window.DataSchoolUI.cargarBloqueSql(principal);
         }
       }
-      mejorarPython(principal);
-      if (window.Offline && typeof window.Offline.conectar === "function") {
-        window.Offline.conectar(principal, "concepto", id, function () {});
-      }
+      mejorarPython(principal, mio);
+      conectarOffline(principal, id, function () {});
     }).catch(function (error) {
-      if (!vivo) return;
+      if (!vivo || mio !== montaje || !principal.isConnected) return;
       var mensaje = error && error.message ? error.message : "No se pudo cargar el contenido de esta ficha";
       principal.innerHTML = '<h1>' + esc((meta && meta.t) || "No se ha podido cargar") + '</h1>' +
         '<div class="estado-error" role="alert"><p class="estado-titulo" id="contenido-error">' + esc(mensaje) + '.</p>' +
@@ -370,14 +587,15 @@
         '<p><button type="button" class="boton primario" data-reintentar-vista="1">Reintentar</button> <a class="boton" href="#/temario">Volver al temario</a></p></div>';
       var reintentar = principal.querySelector("[data-reintentar-vista]");
       if (reintentar) reintentar.addEventListener("click", function () { montar(pintado); });
-      if (window.Offline && typeof window.Offline.conectar === "function") {
-        window.Offline.conectar(principal, "concepto", id, function () { montar(pintado); });
-      }
+      conectarOffline(principal, id, function () { montar(pintado); });
     });
   }
 
   function desmontar() {
     vivo = false;
+    montaje++;
+    limpiarPython(principalActual);
+    principalActual = null;
     raiz = null;
   }
 

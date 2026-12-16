@@ -109,6 +109,9 @@
   }
 
   function perfilActual() {
+    try {
+      if (window.DataSchoolUI && typeof window.DataSchoolUI.perfilActivo === "function") return window.DataSchoolUI.perfilActivo() || "";
+    } catch (error) { /* usar almacen */ }
     try { return localStorage.getItem("aprender.perfil") || ""; } catch (error) { return ""; }
   }
 
