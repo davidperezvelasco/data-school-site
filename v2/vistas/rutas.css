@@ -399,3 +399,16 @@
   #principal .rutas-vista .rutas-esquema-movil { display: block; }
   #principal .rutas-vista .rutas-solo-escritorio { display: none; }
 }
+#principal .rutas-vista .rutas-perfil { align-items: center; }
+.rutas-perfil-etiqueta {
+  display: inline-block;
+  font-size: var(--t-xs);
+  font-weight: 700;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-full);
+  padding: var(--e-1) var(--e-3);
+  background: var(--fondo-panel);
+  color: var(--texto);
+}
+.rutas-perfil-nombre { font-size: var(--t-sm); color: var(--texto-suave); }
+.rutas-perfil-nombre strong { color: var(--texto); }

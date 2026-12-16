@@ -69,15 +69,15 @@
     "P51": "figuras/curva-tipos-y-descuento.svg",
     "P52": "figuras/metricas-riesgo-frecuencia-de-medida.svg",
     "P53": "figuras/carteras-diversificacion-riesgo-y-apuestas.svg",
-    "P54": "figuras/lgd-media-y-ritmo-de-convergencia.svg",
+    "P54": "figuras/discretas-binomial-pn-limite-y-cola.svg",
     "P55": "figuras/kelly-crecimiento-y-sobreapuesta.svg",
     "P56": "figuras/backtesting-vectorizado-cuatro-curvas.svg",
     "P57": "figuras/monte-carlo-barajar-y-remuestrear.svg",
-    "P58": "figuras/gradiente-campo-y-descenso.svg",
+    "P58": "figuras/integrales-suma-de-riemann.svg",
     "P59": "figuras/perceptron-mlp-recta-frente-a-capa-oculta.svg",
     "P60": "figuras/sesgo-varianza-descomposicion-y-ajuste.svg",
     "P61": "figuras/desbalanceo-accuracy-y-umbral.svg",
-    "P62": "figuras/series-temporales-ventanas-y-etiquetas.svg",
+    "P62": "figuras/dispersion-misma-media-dos-equipos.svg",
     "P63": "figuras/series-temporales-ventanas-y-etiquetas.svg",
     "P64": "figuras/monte-carlo-barajar-y-remuestrear.svg",
     "P65": "figuras/train-val-test-ganador-optimista.svg",
@@ -88,7 +88,7 @@
     "P70": "figuras/dispersion-misma-media-dos-equipos.svg",
     "P71": "figuras/series-temporales-tendencia-y-patron.svg",
     "P72": "figuras/metricas-retencion-y-estado-estacionario.svg",
-    "P73": "figuras/metricas-retencion-y-estado-estacionario.svg"
+    "P73": "figuras/confusion-matriz-y-prevalencia.svg"
   };
 
   var vivo = false;

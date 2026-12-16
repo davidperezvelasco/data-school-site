@@ -3,8 +3,8 @@
    Script clasico. Los titulos, niveles, resumenes y prerrequisitos salen del indice real
    del producto (window.PORTAL) y los proyectos de cierre de window.Proyectos. Las secuencias
    de ids y los textos editoriales de cada salida son la curaduria de la maqueta.
-   El avance es un estado de ejemplo en memoria (rotulado «Datos de ejemplo»), igual que en
-   la maqueta; no escribe en el perfil ni en localStorage. */
+   El avance se lee del perfil local real (visto/dominado en `aprender.v1.progreso`) y no
+   escribe nada. */
 (function () {
   "use strict";
   if (!window.V2) return;
@@ -197,11 +197,33 @@
     "documentos-corpus": "del corpus de documentos del portal"
   };
 
-  /* Estado de ejemplo en memoria (no se guarda; se reinicia al recargar). */
-  var estadoId = "sin-datos";
+  /* Avance real del perfil local; no hay estado de ejemplo ni selector de demostracion. */
   var salidaActual = null;
   var raiz = null;
   var escuchandoPop = false;
+
+  function perfilPagina() {
+    try {
+      if (window.DataSchoolUI && typeof window.DataSchoolUI.perfilActivo === "function") return window.DataSchoolUI.perfilActivo() || "";
+    } catch (error) { /* usar almacen */ }
+    try { return localStorage.getItem("aprender.perfil") || ""; } catch (error) { return ""; }
+  }
+
+  function estadoPerfil() {
+    var p = perfilPagina();
+    var bruto = null;
+    try { bruto = localStorage.getItem("aprender.v1.progreso" + (p ? "." + p : "")); } catch (error) { bruto = null; }
+    var progreso = {};
+    try { progreso = bruto ? JSON.parse(bruto) : {}; } catch (error) { progreso = {}; }
+    var vistos = [];
+    if (progreso && typeof progreso === "object" && !Array.isArray(progreso)) {
+      Object.keys(progreso).forEach(function (id) {
+        var r = progreso[id];
+        if (r && typeof r === "object" && (r.visto || r.dominado)) vistos.push(id);
+      });
+    }
+    return { id: "perfil", etiqueta: "Perfil local", salida: null, vistos: vistos };
+  }
 
   function esc(valor) {
     return String(valor === null || valor === undefined ? "" : valor)
@@ -251,8 +273,7 @@
   }
 
   function estadoPorId(id) {
-    for (var i = 0; i < ESTADOS.length; i++) if (ESTADOS[i].id === id) return ESTADOS[i];
-    return ESTADOS[0];
+    return estadoPerfil();
   }
 
   function derivar(estado, salidaSlug) {
@@ -515,13 +536,10 @@
 
   function pintar() {
     if (!raiz) return;
-    var estado = estadoPorId(estadoId);
+    var estado = estadoPerfil();
     var d = derivar(estado, salidaActual);
-    raiz.setAttribute("data-estado", estadoId);
+    raiz.setAttribute("data-estado", "perfil");
     raiz.setAttribute("data-salida", salidaActual || "");
-
-    var sel = raiz.querySelector("#ver-como");
-    if (sel && sel.value !== estadoId) sel.value = estadoId;
 
     var textoJornada = raiz.querySelector("#texto-tronco");
     if (textoJornada) textoJornada.textContent = d.hechosTronco + " de " + d.totalTronco + " conceptos";
@@ -615,12 +633,6 @@
     pintar();
   }
 
-  function aplicarEstado(id) {
-    estadoId = estadoPorId(id).id;
-    var estado = estadoPorId(estadoId);
-    seleccionar(estado.salida, true);
-  }
-
   function enfocarTituloSalida() {
     if (!raiz) return;
     var titulo = raiz.querySelector("#titulo-salida");
@@ -664,12 +676,7 @@
   function montar(pintado) {
     var principal = pintado && pintado.principal;
     if (!principal) return;
-    estadoId = estadoPorId(estadoId).id;
     salidaActual = salidaDesdeHash();
-
-    var opciones = ESTADOS.map(function (e) {
-      return '<option value="' + e.id + '">' + esc(e.etiqueta) + '</option>';
-    }).join("");
 
     raiz = document.createElement("div");
     raiz.className = "rutas-vista";
@@ -683,10 +690,9 @@
       '<section class="rutas-panel" aria-labelledby="titulo-avance">' +
         '<div class="rutas-avance-cabecera">' +
           '<h2 id="titulo-avance">Por dónde empiezas</h2>' +
-          '<div class="rutas-demo">' +
-            '<label class="rutas-demo-label" for="ver-como" id="ver-como-label">Ver como</label>' +
-            '<select id="ver-como">' + opciones + '</select>' +
-            '<span class="rutas-etiqueta-ejemplo">Datos de ejemplo</span>' +
+          '<div class="rutas-demo rutas-perfil">' +
+            '<span class="rutas-perfil-etiqueta">Tu avance real</span>' +
+            '<span class="rutas-perfil-nombre">Perfil local: <strong>' + esc(perfilPagina() || "invitado") + '</strong></span>' +
           '</div>' +
         '</div>' +
         '<div class="rutas-tramos">' +
@@ -729,10 +735,6 @@
 
     principal.appendChild(raiz);
 
-    var select = raiz.querySelector("#ver-como");
-    if (select) {
-      select.addEventListener("change", function () { aplicarEstado(select.value); });
-    }
     raiz.addEventListener("click", alClick);
     if (!escuchandoPop) {
       window.addEventListener("popstate", alPopstate);
