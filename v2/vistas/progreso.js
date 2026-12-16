@@ -132,7 +132,7 @@
         '<h2>En conjunto</h2>' +
         '<p class="progreso-cifra"><strong>' + global.vistos + "</strong> / " + global.total + " conceptos vistos, <strong>" + global.dominados + "</strong> dominados</p>" +
         '<div class="progreso-barra" role="progressbar" aria-label="Progreso total" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + global.pct + '"><span style="width:' + global.pct + '%"></span></div>' +
-        '<p class="nota-pie">' + nIntentos + (nIntentos === 1 ? " respuesta" : " respuestas") + " de quiz registradas (últimas 5 por pregunta)" + (nIntentos ? ", " + Math.round((aciertos / nIntentos) * 100) + "% correctas" : "") + "</p>" +
+        '<p class="nota-pie">' + nIntentos + (nIntentos === 1 ? " respuesta de quiz registrada" : " respuestas de quiz registradas") + " (últimas 5 por pregunta)" + (nIntentos ? ", " + Math.round((aciertos / nIntentos) * 100) + "% correctas" : "") + "</p>" +
         (typeof ultimo === "string" && cs[ultimo] ? '<p class="nota-pie">Última ficha abierta: <a href="#/c/' + encodeURIComponent(ultimo) + '">' + esc(cs[ultimo].t) + "</a></p>" : "") +
         '<p class="acciones-fila"><a class="boton" href="#/repaso">Repasar preguntas</a></p>' +
       "</section>" +

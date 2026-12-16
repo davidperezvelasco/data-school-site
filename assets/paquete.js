@@ -11226,20 +11226,40 @@ window.SALIDAS_PAQUETES = {
     caja.setAttribute("role", "alert");
     caja.className = "aviso aviso-guardado";
     caja.innerHTML = "<p><strong>No se ha podido guardar.</strong> Este navegador no tiene sitio " +
-      "(o no deja guardar), asi que lo que hagas ahora puede perderse al cerrar. " +
-      "Puedes descargar una copia de todo tu progreso.</p>" +
+      "(o no deja guardar), así que lo que hagas ahora puede perderse al cerrar. " +
+      "Puedes descargar una copia de las seis claves de estudio de tu perfil (progreso, repaso, " +
+      "intentos, preferencias, días y última ficha).</p>" +
       '<p><a class="boton activo" id="bajar-copia" href="#" download="' + MARCA_ARCHIVO + '-copia.json">Descargar copia</a> ' +
-      '<button type="button" class="boton" id="cerrar-aviso">Entendido</button></p>';
+      '<button type="button" class="boton" id="cerrar-aviso">Entendido</button></p>' +
+      '<p class="nota-pie" id="aviso-copia-estado" role="status"></p>';
     document.body.appendChild(caja);
     $("#bajar-copia").addEventListener("click", (ev) => {
       ev.preventDefault();
+      const estadoCopia = $("#aviso-copia-estado");
       const copia = { momento: new Date().toISOString(), version: 1, perfil: PERFIL, claves: {} };
+      let leidas = 0;
       try {
         for (const k of clavesEstudioPerfil()) {
           const valor = localStorage.getItem(k);
-          if (valor !== null) copia.claves[k] = valor;
+          if (valor !== null) { copia.claves[k] = valor; leidas++; }
         }
-      } catch { /* sin acceso: se baja lo que haya */ }
+      } catch (err) {
+        // Una lectura fallida no puede convertirse en una copia truncada que parezca completa:
+        // se cancela la descarga y se deja reintentar.
+        if (estadoCopia) {
+          estadoCopia.setAttribute("role", "alert");
+          estadoCopia.textContent = "No se pudo leer todo el progreso de este perfil, así que no se ha descargado ninguna copia. Pulsa «Descargar copia» para reintentar.";
+        }
+        return;
+      }
+      if (estadoCopia) { estadoCopia.setAttribute("role", "status"); estadoCopia.textContent = ""; }
+      if (!leidas) {
+        if (estadoCopia) {
+          estadoCopia.setAttribute("role", "alert");
+          estadoCopia.textContent = "No hay datos de estudio que descargar todavía.";
+        }
+        return;
+      }
       const blob = new Blob([JSON.stringify(copia, null, 1)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const enlace = document.createElement("a");
@@ -13789,6 +13809,13 @@ window.SALIDAS_PAQUETES = {
    * que no se ha respondido.
    */
   const respondida = (r) => !!(r && typeof r === "object" && !Array.isArray(r) && typeof r.correcta === "boolean");
+
+  /**
+   * Si un borrador de la sesion diferida tiene una opcion marcada. Hasta entregar,
+   * `correcta` es `null` a proposito: contar los pendientes con `respondida` daba
+   * por vacias preguntas que ya tenian una eleccion.
+   */
+  const elegidaEnBorrador = (r) => !!(r && typeof r === "object" && !Array.isArray(r) && typeof r.elegida === "number");
 
   /** Cuantas respuestas de una sesion estan entregadas. Funcion pura, para poder contarlo sin
    *  depender de la pantalla. */
@@ -18347,7 +18374,8 @@ window.SALIDAS_PAQUETES = {
         return { estado: "descartada", motivo: "La sesión guardada era de otra lista de preguntas (el temario o tu repaso han cambiado), así que se ha descartado. No se ha borrado nada de tu progreso: lo que hayas respondido sigue en tu historial." };
       }
       const respuestas = guardada.respuestas && typeof guardada.respuestas === "object" && !Array.isArray(guardada.respuestas) ? guardada.respuestas : {};
-      const n = respuestasDe(respuestas);
+      const cuenta = (r) => (guardada.modo === "diferida" ? elegidaEnBorrador(r) : respondida(r));
+      const n = Object.keys(respuestas).filter((k) => cuenta(respuestas[k])).length;
       if (MODOS_RESPUESTA.includes(guardada.modo) && n > 0) return { estado: "encontrada", sesion: guardada, respondidas: n };
     }
     // Un JSON que no se puede leer no se distingue de una sesion que nunca existio, salvo en una
@@ -18427,26 +18455,46 @@ window.SALIDAS_PAQUETES = {
     function cerrarSesion() {
       if (entregado) return;
       entregado = true;
-      for (const clave of colaSesion) {
-        const r = respuestas[clave];
-        if (!r || typeof r !== "object") continue;
-        // Hasta aqui `correcta` era `null` —una respuesta a ciegas no esta corregida—, y aqui se
-        // corrige: es el unico momento en que se compara con la solucion. Sin esta linea, todas
-        // las respuestas seguian «sin corregir» al entregar, el resumen decia «0 de 20 respondidas»
-        // con veinte respuestas delante y el repaso no se programaba. Un modo examen que borra lo
-        // que se ha respondido es peor que no tenerlo.
-        const q = contenidoDe(clave.split("#")[0])?.quizzes?.[Number(clave.split("#")[1])];
-        if (!q) continue;
-        r.correcta = r.elegida === q.a;
-        // El intento se apunta AQUI, no al pulsar: hasta que no se entrega no hay intento, solo
-        // una respuesta a medias que todavia se puede cambiar.
-        apuntarIntento(clave, { elegida: r.elegida, correcta: r.correcta, seguro: r.seguro, segundos: r.segundos });
-        if (r.correcta) aciertosSesion++;
-        const p = puntuar(intentosDe(intentos, clave), criterioCuenta(pref));
-        if (p.mostrada !== null) notasSesion.push(p.mostrada);
-        programar(clave, r.correcta, r.seguro);
+      if (modo === "diferida") {
+        for (const clave of colaSesion) {
+          const r = respuestas[clave];
+          if (!r || typeof r !== "object") continue;
+          // Hasta aqui `correcta` era `null` —una respuesta a ciegas no esta corregida—, y aqui se
+          // corrige: es el unico momento en que se compara con la solucion. Sin esta linea, todas
+          // las respuestas seguian «sin corregir» al entregar, el resumen decia «0 de 20 respondidas»
+          // con veinte respuestas delante y el repaso no se programaba. Un modo examen que borra lo
+          // que se ha respondido es peor que no tenerlo.
+          const q = contenidoDe(clave.split("#")[0])?.quizzes?.[Number(clave.split("#")[1])];
+          if (!q) continue;
+          r.correcta = r.elegida === q.a;
+          // El intento se apunta AQUI, no al pulsar: hasta que no se entrega no hay intento, solo
+          // una respuesta a medias que todavia se puede cambiar.
+          apuntarIntento(clave, { elegida: r.elegida, correcta: r.correcta, seguro: r.seguro, segundos: r.segundos });
+          if (r.correcta) aciertosSesion++;
+          const p = puntuar(intentosDe(intentos, clave), criterioCuenta(pref));
+          if (p.mostrada !== null) notasSesion.push(p.mostrada);
+          programar(clave, r.correcta, r.seguro);
+          r.programada = true;
+        }
+        borrarSesion();
+      } else {
+        // En inmediata e interactiva el intento ya se apunto al responder: cerrar la sesion solo
+        // calcula el resumen. Volver a apuntar aqui duplicaba cada respuesta y volvia a programar
+        // la tarjeta. Las respuestas cuya seguridad quedo sin declarar se programan una vez con la
+        // calidad por defecto; las ya programadas no se tocan.
+        for (const clave of colaSesion) {
+          const r = respuestas[clave];
+          if (!r || typeof r !== "object" || !respondida(r) || r.programada) continue;
+          programar(clave, r.correcta === true, r.seguro ?? null);
+          r.programada = true;
+        }
+        for (const clave of colaSesion) {
+          const r = respuestas[clave];
+          if (!r || !respondida(r)) continue;
+          const p = puntuar(intentosDe(intentos, clave), criterioCuenta(pref));
+          if (p.mostrada !== null) notasSesion.push(p.mostrada);
+        }
       }
-      if (modo === "diferida") borrarSesion();
       guardar();
     }
 
@@ -18527,7 +18575,7 @@ window.SALIDAS_PAQUETES = {
       })();
       const rt = reintentos.get(clave) || estadoReintentos({}, "", null);
       const abierta = ahora();
-      const preguntasBlanco = colaSesion.filter((k) => !respondida(respuestas[k])).length;
+      const preguntasBlanco = colaSesion.filter((k) => !elegidaEnBorrador(respuestas[k])).length;
       // El preambulo del modo diferido, con los tres datos que la especificacion exige ANTES de
       // empezar: cuantas preguntas, cuantos intentos y cual de los intentos cuenta.
       const preambulo = modo === "diferida"
@@ -18550,7 +18598,7 @@ window.SALIDAS_PAQUETES = {
      *  explicacion en el HTML —no solo ocultas—, porque lo que no esta no se puede filtrar. */
     function htmlPreguntaDiferida(clave, q, r, listaPrevia) {
       const elegida = r && typeof r.elegida === "number" ? r.elegida : null;
-      const sinResponder = colaSesion.filter((k) => !respondida(respuestas[k])).length;
+      const sinResponder = colaSesion.filter((k) => !elegidaEnBorrador(respuestas[k])).length;
       const ultima = i === colaSesion.length - 1;
       return `<p class="quiz-p"><strong>${esc(q.p)}</strong></p>
         <ol class="quiz-opciones">${q.o.map((o, k) => `<li><button type="button" class="opcion${elegida === k + 1 ? " elegida" : ""}" data-opcion="${k + 1}"${elegida === k + 1 ? ' aria-pressed="true"' : ""}>${esc(o)}</button></li>`).join("")}</ol>
@@ -18610,7 +18658,7 @@ window.SALIDAS_PAQUETES = {
           // enseña. Cambiar de opinion es un derecho hasta el momento de entregar.
           respuestas[clave] = { elegida, correcta: null, seguro: null, segundos };
           guardar();
-          const sinResponder = colaSesion.filter((k) => !respondida(respuestas[k])).length;
+          const sinResponder = colaSesion.filter((k) => !elegidaEnBorrador(respuestas[k])).length;
           $$(".opcion", contenedor).forEach((b) => {
             const suyo = Number(b.dataset.opcion) === elegida;
             b.classList.toggle("elegida", suyo);
@@ -18626,41 +18674,42 @@ window.SALIDAS_PAQUETES = {
         const siguiente = modo2 === "interactiva" ? estadoReintentos(rt, acerto ? "acierto" : "fallo", pref.intentosMax) : null;
         const nuevo = modo2 === "interactiva" ? { ...siguiente, ultima: elegida } : { intentos: 1, pistasPedidas: 0, acertada: acerto, max: null, disponibles: 0, agotados: false, bloqueada: acerto, ultima: elegida };
         if (modo2 === "interactiva") reintentos.set(clave, nuevo);
-        // El intento se guarda en los DOS casos, y la respuesta tambien: el historial es lo que
-        // permite reconstruir despues que se respondio. Lo que cambia entre modos es cuando se
-        // AÑADE a la lista, que en interactiva es cuando la pregunta termina.
+        // Cada eleccion real queda en el historial, tambien los fallos intermedios de interactiva.
         const intentoA = apuntarIntento(clave, { elegida, correcta: acerto, seguro: null, segundos });
-        respuestas[clave] = { elegida, correcta: acerto, seguro: null, segundos, intentoId: intentoA && intentoA.id };
+        const respuesta = { elegida, correcta: acerto, seguro: null, segundos, intentoId: intentoA && intentoA.id, programada: false };
+        respuestas[clave] = respuesta;
         if (acerto) aciertosSesion++;
+        // Fallo en interactiva con intentos disponibles: se marca la elegida como incorrecta y
+        // NADA mas; la tarjeta no se programa hasta conocer el desenlace de la pregunta.
+        if (modo2 === "interactiva" && !acerto && !nuevo.agotados) {
+          pintar();
+          return;
+        }
         // El repaso se programa con el ULTIMO intento y una sola vez por pregunta: con reintentos,
         // programar en cada uno contaria tres repasos de la misma pregunta por insistir tres veces.
         //
-        // Con la seguridad declarada encendida, la programacion ESPERA: la calidad no se sabe hasta
-        // que la persona dice cuanto se fiaba, y programar antes obligaria a programar dos veces
-        // —una con la calidad de por defecto y otra con la de verdad—, que es justo lo que no se
-        // puede hacer con un intervalo. Lo que si se enseña ya es el juicio: quien acaba de
-        // responder tiene derecho a saber si era esa.
+        // Con la seguridad declarada encendida, la programacion ESPERA en inmediata y al acertar:
+        // la calidad no se sabe hasta que la persona dice cuanto se fiaba. Si los intentos se
+        // agotan con un fallo, no hay nada que preguntar: se programa con la calidad del fallo.
         if (pedirSeguridad && (modo2 === "inmediata" || acerto)) {
-          respuestas[clave] = { elegida, correcta: acerto, seguro: null, segundos, intentoId: intentoA && intentoA.id };
           revelar(contenedor, q, clave, acerto, null, true);
           return;
         }
         const r = programar(clave, acerto, null);
+        respuesta.programada = true;
         if (modo2 === "inmediata") {
           revelar(contenedor, q, clave, acerto, r, false);
           return;
         }
         if (acerto) { revelar(contenedor, q, clave, true, r, false); return; }
-        // Fallo con reintentos disponibles: se marca la elegida como incorrecta y NADA mas. La
-        // correcta no aparece —ni en la lista, ni en la explicacion— hasta que se acierte o se
-        // agoten los intentos.
-        pintar();
+        // Fallo con los intentos agotados: se revela una sola vez y se ofrece la salida.
+        revelar(contenedor, q, clave, false, r, false);
       }));
 
       $("#repaso-anterior", contenedor)?.addEventListener("click", () => { guardar(); i = Math.max(0, i - 1); pintar(); });
       $("#repaso-siguiente", contenedor)?.addEventListener("click", () => { guardar(); i = Math.min(colaSesion.length - 1, i + 1); pintar(); });
       $("#repaso-entregar", contenedor)?.addEventListener("click", () => {
-        const sinResponder = colaSesion.filter((k) => !respondida(respuestas[k])).length;
+        const sinResponder = colaSesion.filter((k) => !elegidaEnBorrador(respuestas[k])).length;
         // Avisar de lo que queda en blanco no es un estorbo: entregar sin querer veinte preguntas
         // en blanco es la forma mas rapida de que el examen diga que no sabes nada cuando si sabes.
         if (sinResponder && !confirm(`Quedan ${sinResponder} ${sinResponder === 1 ? "pregunta" : "preguntas"} sin responder. ¿Entregar de todas formas? Las que están en blanco no contarán como intento.`)) return;
@@ -18706,6 +18755,16 @@ window.SALIDAS_PAQUETES = {
         if (verCorrecta && suyo === q.a) b.classList.add("correcta");
         if (suyo === r_.elegida && !acerto) b.classList.add("incorrecta");
       });
+      if (modo === "interactiva") {
+        const acciones = $("#quiz-acciones", contenedor);
+        const rt = reintentos.get(clave);
+        if (acciones) {
+          const contador = rt
+            ? `${rt.max === null ? "Intentos sin límite" : `Llevas ${rt.intentos} de ${rt.max} ${rt.max === 1 ? "intento" : "intentos"}`}${rt.agotados ? " · se han agotado" : ""}${rt.acertada ? " · acertada" : ""}`
+            : "";
+          acciones.innerHTML = contador ? `<p class="nota-pie" id="intentos-restantes">${esc(contador)}</p>` : "";
+        }
+      }
       const exp = $(".quiz-explicacion", contenedor);
       if (exp && verExplicacion) {
         exp.hidden = false;
@@ -18718,7 +18777,7 @@ window.SALIDAS_PAQUETES = {
         const dias = programado ? programado.dias : (r ? r.dias : null);
         v.innerHTML = `
           ${verAcierto ? `<p class="quiz-pie" id="repaso-juicio">${acerto ? "Bien." : "Mal."}</p>` : ""}
-          ${seguridadPedida(pref) ? `<div class="seguridad" id="seguridad-pregunta">
+          ${r === null && seguridadPedida(pref) ? `<div class="seguridad" id="seguridad-pregunta">
             <p class="quiz-pie">¿Cuánto te fiabas de tu respuesta? No cambia la nota: cambia cada cuánto vuelve esta pregunta.</p>
             <div class="seguridad-opciones">${SEGURIDADES.map((s) => `<button type="button" class="boton" data-seguridad="${esc(s.id)}">${esc(s.rotulo)} <span class="nota-pie">(${esc(s.detalle)})</span></button>`).join("")}</div>
             <p class="quiz-pie" id="seguridad-efecto" hidden></p>
@@ -18732,7 +18791,7 @@ window.SALIDAS_PAQUETES = {
           // La seguridad declarada se guarda en el ULTIMO intento, que es el que programa el repaso:
           // es la unica forma de que decir «me lo he jugado» cambie el plazo en vez de ser un adorno.
           const intento = respuestas[clave];
-          if (intento) intento.seguro = seguro;
+          if (intento) { intento.seguro = seguro; intento.programada = true; }
           // Releer y actualizar SOLO el intento de esta respuesta: otra pestaña puede haber
           // añadido intentos a la misma pregunta mientras la seguridad estaba pendiente.
           intentos = leer(CLAVES.intentos, {});
@@ -18760,7 +18819,16 @@ window.SALIDAS_PAQUETES = {
           }
           pintarIntentosDeLaPregunta(contenedor, clave, criterio);
         }));
-        $("#siguiente-repaso", v)?.addEventListener("click", () => { guardar(); i++; pintar(); });
+        $("#siguiente-repaso", v)?.addEventListener("click", () => {
+          const resp = respuestas[clave];
+          if (resp && !resp.programada) {
+            programar(clave, acerto, resp.seguro ?? null);
+            resp.programada = true;
+          }
+          guardar();
+          i++;
+          pintar();
+        });
         pintarIntentosDeLaPregunta(contenedor, clave, criterio);
       };
       pinta(r);

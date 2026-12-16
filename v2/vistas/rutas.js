@@ -170,26 +170,6 @@
     }
   };
 
-  var ESTADOS = [
-    { id: "sin-datos", etiqueta: "Sin datos", salida: null, vistos: [] },
-    { id: "leccion-a-medias", etiqueta: "Lección a medias", salida: null, vistos: TRONCO_IDS.slice(0, 1) },
-    { id: "tronco-12", etiqueta: "Primeros 12 del tronco", salida: null, vistos: TRONCO_IDS.slice(0, 12) },
-    { id: "tronco-13", etiqueta: "13 del tronco", salida: null, vistos: TRONCO_IDS.slice(0, 13) },
-    { id: "tronco-completo", etiqueta: "Tronco completo", salida: null, vistos: TRONCO_IDS.slice(0, 14) },
-    {
-      id: "salida-a-medias",
-      etiqueta: "Tronco + Ing. de datos (5)",
-      salida: "ingenieria-de-datos",
-      vistos: TRONCO_IDS.slice(0, 14).concat(SALIDAS["ingenieria-de-datos"].ids.slice(0, 5))
-    },
-    {
-      id: "salida-completa",
-      etiqueta: "Analista completa",
-      salida: "analista-de-datos",
-      vistos: TRONCO_IDS.slice(0, 14).concat(SALIDAS["analista-de-datos"].ids)
-    }
-  ];
-
   var ETIQUETAS_DATASET = {
     "precios-luz": "de precios horarios de la luz",
     "eventos-app": "de eventos de la app",
@@ -272,10 +252,6 @@
     return (texto ? texto + " " : "") + nivel + dataset + ".";
   }
 
-  function estadoPorId(id) {
-    return estadoPerfil();
-  }
-
   function derivar(estado, salidaSlug) {
     var visto = {};
     (estado.vistos || []).forEach(function (id) { visto[id] = true; });
@@ -325,6 +301,7 @@
       hechosSalida: hechosSalida,
       totalSalida: totalSalida,
       pctSalida: pctSalida,
+      vistos: visto,
       siguiente: siguiente
     };
   }
@@ -421,14 +398,18 @@
     return html;
   }
 
-  function renderSecuencia(ol, ids, hechos, conjunto) {
+  function renderSecuencia(ol, ids, visto, conjunto) {
     if (!ol) return;
     ol.innerHTML = "";
-    ids.forEach(function (id, i) {
+    var primerPendiente = null;
+    for (var j = 0; j < ids.length; j++) {
+      if (!visto[ids[j]]) { primerPendiente = ids[j]; break; }
+    }
+    ids.forEach(function (id) {
       var c = concepto(id);
       var li = document.createElement("li");
-      if (i < hechos) li.className = "hecho";
-      if (i === hechos) li.className = "siguiente-paso";
+      if (visto[id]) li.className = "hecho";
+      else if (id === primerPendiente) li.className = "siguiente-paso";
 
       var a = document.createElement("a");
       a.className = "rutas-titulo-paso";
@@ -531,7 +512,7 @@
         clave.appendChild(li);
       });
     }
-    renderSecuencia(detalle.querySelector("#secuencia-salida"), s.ids, d.hechosSalida, TRONCO_IDS.concat(s.ids));
+    renderSecuencia(detalle.querySelector("#secuencia-salida"), s.ids, d.vistos, TRONCO_IDS.concat(s.ids));
   }
 
   function pintar() {
@@ -623,7 +604,7 @@
       botones[i].setAttribute("aria-pressed", String(botones[i].getAttribute("data-rutas-salida") === salidaActual));
     }
 
-    renderSecuencia(raiz.querySelector("#secuencia-tronco"), TRONCO_IDS, d.hechosTronco, TRONCO_IDS);
+    renderSecuencia(raiz.querySelector("#secuencia-tronco"), TRONCO_IDS, d.vistos, TRONCO_IDS);
     pintarSalida(d);
   }
 
