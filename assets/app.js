@@ -2609,7 +2609,6 @@
             && typeof v.total === "number" && typeof v.respondidas === "number" && typeof v.aciertos === "number");
           if (esMapaEntregas) {
             localStorage.setItem(CLAVE_ENTREGAS, JSON.stringify(mapa));
-            if (sufijoPerfil && legado !== claveDe("aprender.v1.entregas")) { /* sufijo propio: dejar legado intacto */ }
             return mapa;
           }
         }
@@ -2636,6 +2635,7 @@
     } catch { /* usar el camino síncrono */ }
     return Promise.resolve().then(fn);
   };
+  const esBorradorRepaso = (x) => !!(x && typeof x === "object" && !Array.isArray(x) && typeof x.modo === "string" && !x.sesion);
   const leerSesion = () => {
     let pestaña = null, copia = null;
     try { pestaña = JSON.parse(sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil)); } catch { /* probar copia */ }
@@ -2644,6 +2644,12 @@
       pestaña = null;
     }
     try { copia = leerBorradorCompartido(); } catch { /* conservar pestaña */ }
+    // Un borrador diferido solo es válido junto a su copia compartida vigente: si otra pestaña
+    // lo entregó, lo descartó o abrió otro examen, la copia privada atrasada no puede revivirlo.
+    if (pestaña && esBorradorRepaso(pestaña) && (!copia || (pestaña.id && copia.id && copia.id !== pestaña.id) || (pestaña.id && !copia.id))) {
+      try { sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil); } catch { /* sin almacén */ }
+      pestaña = null;
+    }
     // Una pestaña restaurada puede traer una instantánea anterior a la copia persistente.
     // Los borradores antiguos sin fecha conservan la prioridad de pestaña que tenían.
     if (!pestaña) return copia;
@@ -7484,6 +7490,7 @@
   }
   // Lo que dijo la ultima revision de la sesion guardada, para no volver a mirarla al montar.
   let ultimaRevision = { estado: "ninguna" };
+  let idRepasoVisible = null;
 
   // ── Sesión de repaso ──────────────────────────────────────────────────
 
@@ -7584,6 +7591,8 @@
     let revBase = guardada.estado === "encontrada" ? (Number(guardada.sesion.rev) || 0) : 0;
     let respuestasBase = JSON.stringify(respuestas);
     let marcasBase = JSON.stringify(marcas);
+    const respuestasEditadas = new Set();
+    idRepasoVisible = draftId || null;
 
     const guardar = () => {
       if (modo !== "diferida") return true;
@@ -7597,19 +7606,25 @@
         if (actualObj.entregado === true) { sesionObsoleta = true; return false; }
         const idActual = typeof actualObj.id === "string" ? actualObj.id : "";
         if (draftId && idActual && idActual !== draftId) { sesionObsoleta = true; return false; }
-        if (!draftId && idActual) { draftId = idActual; draftExistente = true; revBase = Number(actualObj.rev) || 0; }
         if (draftExistente && !draftId) { sesionObsoleta = true; return false; }
+        let adoptando = false;
+        if (!draftId && idActual) {
+          draftId = idActual;
+          draftExistente = true;
+          adoptando = true;
+          idRepasoVisible = draftId;
+        }
         const actualRev = Number(actualObj.rev) || 0;
-        if (actualRev !== revBase) {
+        if (adoptando || actualRev !== revBase) {
           // Otra pestaña guardó cambios sobre el mismo borrador. Fusionar: las respuestas
-          // remotas mandan salvo las claves que esta vista ha cambiado desde su última base.
+          // remotas mandan salvo las claves editadas explícitamente en esta vista.
           let baseResp = {};
           try { baseResp = JSON.parse(respuestasBase || "{}") || {}; } catch { baseResp = {}; }
           const remoto = actualObj.respuestas && typeof actualObj.respuestas === "object" && !Array.isArray(actualObj.respuestas) ? actualObj.respuestas : {};
           const local = respuestas && typeof respuestas === "object" && !Array.isArray(respuestas) ? respuestas : {};
           const fusion = { ...remoto };
           Object.keys(local).forEach((k) => {
-            if (JSON.stringify(local[k]) !== JSON.stringify(baseResp[k])) fusion[k] = local[k];
+            if (respuestasEditadas.has(k) || JSON.stringify(local[k]) !== JSON.stringify(baseResp[k])) fusion[k] = local[k];
           });
           respuestas = fusion;
           let baseMar = {};
@@ -7627,6 +7642,7 @@
         return false;
       }
       if (!draftId) draftId = nuevoIdSesion();
+      idRepasoVisible = draftId;
       const siguienteRev = revBase + 1;
       const ok = escribirSesion({ id: draftId, modo, huella: huellaCola(colaSesion), cola: colaSesion, respuestas, marcas, i, entregado: false, empezada: Date.now(), rev: siguienteRev });
       if (ok) {
@@ -7634,8 +7650,21 @@
         revBase = siguienteRev;
         respuestasBase = JSON.stringify(respuestas);
         marcasBase = JSON.stringify(marcas);
+        respuestasEditadas.clear();
       }
       return ok;
+    };
+
+    const sincronizarConCompartido = () => {
+      const actual = leerBorradorCompartido();
+      if (draftId && actual && typeof actual === "object" && !Array.isArray(actual)
+        && actual.entregado !== true && actual.id === draftId
+        && actual.respuestas && typeof actual.respuestas === "object" && !Array.isArray(actual.respuestas)) {
+        respuestas = { ...actual.respuestas };
+        respuestasBase = JSON.stringify(respuestas);
+        revBase = Number(actual.rev) || 0;
+        respuestasEditadas.clear();
+      }
     };
 
     function pintarSesionNoVigente(mensaje) {
@@ -7726,6 +7755,7 @@
           if (draftId && actual && typeof actual === "object" && !Array.isArray(actual) && actual.id === draftId
             && actual.respuestas && typeof actual.respuestas === "object" && !Array.isArray(actual.respuestas)) {
             respuestas = { ...actual.respuestas };
+            respuestasEditadas.clear();
           }
           entregado = true;
           let respondidas = 0, aciertos = 0;
@@ -7866,7 +7896,10 @@
         const viejo = draftId;
         limpiarSesionRepaso(viejo);
         respuestas = {}; marcas = marcasDe(); i = 0; entregado = false; sesionObsoleta = false;
-        draftId = null; draftExistente = false;
+        // La vista reiniciada no adopta un examen ajeno posterior: usa una identidad local nueva.
+        draftId = nuevoIdSesion(); draftExistente = false;
+        idRepasoVisible = draftId;
+        revBase = 0; respuestasBase = "{}"; marcasBase = JSON.stringify(marcas); respuestasEditadas.clear();
         pintar();
       });
       actualizarLateral();
@@ -7937,6 +7970,7 @@
           avisoContinuada = false;
           $("#sesion-continuada")?.remove();
           respuestas[clave] = { elegida, correcta: null, seguro: null, segundos };
+          respuestasEditadas.add(clave);
           const guardado = guardar();
           if (!guardado && sesionObsoleta) {
             if (!mensajeNoVigente) pintarSesionNoVigente("Este examen ya se entregó o dejó de estar vigente en otra pestaña. No se han guardado cambios nuevos.");
@@ -7995,6 +8029,7 @@
       $("#repaso-anterior", contenedor)?.addEventListener("click", () => { avisoContinuada = false; guardar(); i = Math.max(0, i - 1); pintar(); });
       $("#repaso-siguiente", contenedor)?.addEventListener("click", () => { avisoContinuada = false; guardar(); i = Math.min(colaSesion.length - 1, i + 1); pintar(); });
       $("#repaso-entregar", contenedor)?.addEventListener("click", async () => {
+        if (modo === "diferida") sincronizarConCompartido();
         const sinResponder = colaSesion.filter((k) => !elegidaEnBorrador(respuestas[k])).length;
         // Avisar de lo que queda en blanco no es un estorbo: entregar sin querer veinte preguntas
         // en blanco es la forma mas rapida de que el examen diga que no sabes nada cuando si sabes.
@@ -9133,8 +9168,11 @@ function marcarNavegacion(vista) {
 }
 
 /** Barra de progreso de lectura y botón «Volver arriba» en fichas, fases y rutas. */
-let RESULTADO_MIGRACION = null;
+  let RESULTADO_MIGRACION = null;
   function ejecutarMigracionAlArranque() {
+    // Preservar el antiguo mapa de entregas de Repaso antes de que la migración normalice
+    // `aprender.v1.entregas` como lista de T34 (en invitado ambos comparten esa clave histórica).
+    try { leerEntregas(); } catch { /* sin almacén o sin mapa */ }
     if (typeof Migracion === "undefined") return;
     const almacen = {
       get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -10367,7 +10405,21 @@ async function render() {
 
   // ── Espacio de proyecto y entregas (T34) ────────────────────────────────────
   let BORRADOR_PROYECTO = leer("aprender.v1.entrega-borrador", null);
-  let ENTREGAS_HECHAS = leer("aprender.v1.entregas", []);
+  leerEntregas();
+  const historialProyectoInicial = (() => {
+    try {
+      const v = JSON.parse(localStorage.getItem("aprender.v1.entregas"));
+      return Array.isArray(v) ? v : [];
+    } catch { return []; }
+  })();
+  let ENTREGAS_HECHAS = historialProyectoInicial;
+  const leerHistorialProyectoActual = () => {
+    leerEntregas();
+    try {
+      const v = JSON.parse(localStorage.getItem("aprender.v1.entregas"));
+      return Array.isArray(v) ? v : [];
+    } catch { return []; }
+  };
 
   function guardarBorradorProyecto(nombre, contenido) {
     BORRADOR_PROYECTO = { nombre: String(nombre || ""), contenido: String(contenido || ""), ts: Date.now() };
@@ -10454,7 +10506,10 @@ async function render() {
     ev.preventDefault();
     const nombre = String((form.querySelector("[data-entrega-nombre]") || {}).value || "");
     const contenido = String((form.querySelector("[data-entrega-contenido]") || {}).value || "");
-    const r = Entregas.versionar(ENTREGAS_HECHAS, { nombre, contenido }, new Date().toISOString().slice(0, 10));
+    // Releer el historial vigente antes de versionar: una pestaña atrasada no puede sustituir
+    // versiones entregadas desde otra pestaña.
+    const historialActual = leerHistorialProyectoActual();
+    const r = Entregas.versionar(historialActual, { nombre, contenido }, new Date().toISOString().slice(0, 10));
     if (!r.ok) { location.hash = "#/proyecto/error:" + encodeURIComponent(r.motivo); return; }
     ENTREGAS_HECHAS = r.historial;
     escribir("aprender.v1.entregas", ENTREGAS_HECHAS);
@@ -13663,7 +13718,27 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
       if (!MODOS_RESPUESTA.includes(nuevo)) return;
       // Cambiar de modo tira la sesion a medias, y hay que decirlo con el numero delante: pasar de
       // diferida a inmediata con quince respuestas a ciegas guardadas no puede borrarlas en silencio.
-      const guardada = leerSesion();
+      // El descarte se vincula al examen que esta vista muestra, no a cualquier borrador posterior.
+      const enVistaRepaso = !!document.querySelector("#zona-repaso");
+      let guardada = null;
+      if (enVistaRepaso) {
+        const idVisible = idRepasoVisible;
+        if (idVisible) {
+          const compartido = leerBorradorCompartido();
+          if (compartido && compartido.id === idVisible) guardada = compartido;
+          else {
+            try {
+              const propia = JSON.parse(sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil));
+              if (propia && propia.id === idVisible) guardada = propia;
+            } catch { /* sin copia propia */ }
+          }
+        } else {
+          const compartido = leerBorradorCompartido();
+          if (compartido && !compartido.id) guardada = compartido;
+        }
+      } else {
+        guardada = leerSesion();
+      }
       const esBorradorDiferido = guardada && typeof guardada === "object" && (guardada.modo === "diferida" || modoDe(pref) === "diferida");
       const mapaRespuestas = guardada && guardada.respuestas && typeof guardada.respuestas === "object" && !Array.isArray(guardada.respuestas) ? guardada.respuestas : {};
       const aMedias = guardada && typeof guardada === "object"
@@ -13676,7 +13751,15 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
       if (nuevo !== modoDe(pref)) {
         const idDescartar = guardada && typeof guardada === "object" && typeof guardada.id === "string" ? guardada.id : "";
         if (idDescartar) limpiarSesionRepaso(idDescartar);
-        else borrarSesion();
+        else if (enVistaRepaso) {
+          const idPriv = idRepasoVisible || "";
+          if (idPriv) recordarDescartada(idPriv);
+          try {
+            const bruto = sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil);
+            const propia = bruto ? JSON.parse(bruto) : null;
+            if (!idPriv || !propia || !propia.id || propia.id === idPriv) sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil);
+          } catch { try { sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil); } catch { /* sin almacén */ } }
+        } else borrarSesion();
       }
       pref.modoRespuesta = nuevo;
       escribir(CLAVES.pref, pref);
