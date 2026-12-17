@@ -11139,7 +11139,8 @@ window.SALIDAS_PAQUETES = {
   // Registro interno de entregas de Repaso diferido, separado del borrador recuperable y fuera
   // de las seis claves de estudio exportables. Cada borrador tiene un id estable y solo puede
   // entregarse una vez por perfil.
-  const CLAVE_ENTREGAS = claveDe("aprender.v1.entregas");
+  const CLAVE_ENTREGAS = claveDe("aprender.v1.repaso.entregas");
+  const CLAVE_DESCARTADAS = claveDe("aprender.v1.repaso.descartadas");
   const CLAVES = {
     progreso: claveDe("aprender.v1.progreso"),
     srs: claveDe("aprender.v1.srs"),
@@ -13554,18 +13555,60 @@ window.SALIDAS_PAQUETES = {
     } catch { /* sin crypto */ }
     return "s" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
   };
+  const leerDescartadas = () => {
+    try {
+      const bruto = localStorage.getItem(CLAVE_DESCARTADAS);
+      const lista = bruto ? JSON.parse(bruto) : [];
+      return Array.isArray(lista) ? lista.filter((x) => typeof x === "string") : [];
+    } catch { return []; }
+  };
+  const recordarDescartada = (id) => {
+    if (!id) return;
+    try {
+      const lista = leerDescartadas().filter((x) => x !== id);
+      lista.push(id);
+      if (lista.length > 50) lista.splice(0, lista.length - 50);
+      localStorage.setItem(CLAVE_DESCARTADAS, JSON.stringify(lista));
+    } catch { /* sin almacén */ }
+  };
+  const fueDescartada = (id) => !!id && leerDescartadas().includes(id);
   const leerBorradorCompartido = () => {
     try {
       const bruto = localStorage.getItem(CLAVE_BORRADOR);
-      return bruto ? JSON.parse(bruto) : null;
+      const obj = bruto ? JSON.parse(bruto) : null;
+      if (obj && typeof obj === "object" && !Array.isArray(obj) && obj.id && fueDescartada(obj.id)) {
+        try { localStorage.removeItem(CLAVE_BORRADOR); } catch { /* sin almacén */ }
+        return null;
+      }
+      return obj;
     } catch { return null; }
   };
   const leerEntregas = () => {
     try {
       const bruto = localStorage.getItem(CLAVE_ENTREGAS);
       const mapa = bruto ? JSON.parse(bruto) : null;
-      return mapa && typeof mapa === "object" && !Array.isArray(mapa) ? mapa : {};
-    } catch { return {}; }
+      if (mapa && typeof mapa === "object" && !Array.isArray(mapa)) return mapa;
+    } catch { /* probar migración */ }
+    // Compatibilidad: versiones anteriores guardaban el mapa de entregas en `aprender.v1.entregas`.
+    // Solo se migra un objeto con forma de entregas; una lista (historial de T34) se deja intacta.
+    try {
+      const legado = claveDe("aprender.v1.entregas");
+      if (legado !== CLAVE_ENTREGAS) {
+        const bruto = localStorage.getItem(legado);
+        const mapa = bruto ? JSON.parse(bruto) : null;
+        if (mapa && typeof mapa === "object" && !Array.isArray(mapa)) {
+          const valores = Object.values(mapa);
+          const esMapaEntregas = valores.length > 0 && valores.every((v) => v && typeof v === "object" && !Array.isArray(v)
+            && typeof v.total === "number" && typeof v.respondidas === "number" && typeof v.aciertos === "number");
+          if (esMapaEntregas) {
+            localStorage.setItem(CLAVE_ENTREGAS, JSON.stringify(mapa));
+            if (sufijoPerfil && legado !== claveDe("aprender.v1.entregas")) { /* sufijo propio: dejar legado intacto */ }
+            return mapa;
+          }
+        }
+      }
+    } catch { /* sin legado */ }
+    return {};
   };
   const registrarEntrega = (id, datos) => {
     if (!id) return false;
@@ -13589,7 +13632,11 @@ window.SALIDAS_PAQUETES = {
   const leerSesion = () => {
     let pestaña = null, copia = null;
     try { pestaña = JSON.parse(sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil)); } catch { /* probar copia */ }
-    try { copia = JSON.parse(localStorage.getItem(CLAVE_BORRADOR)); } catch { /* conservar pestaña */ }
+    if (pestaña && fueDescartada(pestaña.id)) {
+      try { sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil); } catch { /* sin almacén */ }
+      pestaña = null;
+    }
+    try { copia = leerBorradorCompartido(); } catch { /* conservar pestaña */ }
     // Una pestaña restaurada puede traer una instantánea anterior a la copia persistente.
     // Los borradores antiguos sin fecha conservan la prioridad de pestaña que tenían.
     if (!pestaña) return copia;
@@ -13614,12 +13661,17 @@ window.SALIDAS_PAQUETES = {
   // Limpia solo el borrador de ESTA sesión: si otra pestaña ya abrió una sesión legítima nueva,
   // su borrador no se toca al descartar una vista antigua.
   const limpiarSesionRepaso = (id) => {
+    if (id) recordarDescartada(id);
     try {
       const bruto = sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil);
       const propia = bruto ? JSON.parse(bruto) : null;
       if (!propia || !id || !propia.id || propia.id === id) sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil);
     } catch { try { sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil); } catch { /* sin almacén */ } }
-    const actual = leerBorradorCompartido();
+    let actual = null;
+    try {
+      const bruto = localStorage.getItem(CLAVE_BORRADOR);
+      actual = bruto ? JSON.parse(bruto) : null;
+    } catch { actual = null; }
     const coincide = actual && (
       (id && (!actual.id || actual.id === id))
       || (!id && (actual.entregado === true || !actual.id))
@@ -18409,9 +18461,14 @@ window.SALIDAS_PAQUETES = {
     const { vencidas, nuevas } = repasoPendiente();
     if (modoDe(pref) === "diferida") {
       const g = revisarSesionGuardada([...vencidas, ...nuevas].slice(0, topeCola()));
-      ultimaRevision = g;
       if (g.estado === "encontrada") {
+        ultimaRevision = g;
         colaRepaso = Array.isArray(g.sesion.cola) ? g.sesion.cola : [];
+        return;
+      }
+      if (g.estado === "descartada") {
+        ultimaRevision = g;
+        colaRepaso = [...vencidas, ...nuevas].slice(0, topeCola());
         return;
       }
     }
@@ -18443,13 +18500,17 @@ window.SALIDAS_PAQUETES = {
         return { estado: "ninguna" };
       }
       if (guardada.huella !== huellaCola(cola)) {
-        borrarSesion();
+        limpiarSesionRepaso(idGuardado);
         return { estado: "descartada", motivo: "La sesión guardada era de otra lista de preguntas (el temario o tu repaso han cambiado), así que se ha descartado. No se ha borrado nada de tu progreso: lo que hayas respondido sigue en tu historial." };
       }
       const respuestas = guardada.respuestas && typeof guardada.respuestas === "object" && !Array.isArray(guardada.respuestas) ? guardada.respuestas : {};
       const cuenta = (r) => (guardada.modo === "diferida" ? elegidaEnBorrador(r) : respondida(r));
       const n = Object.keys(respuestas).filter((k) => cuenta(respuestas[k])).length;
       if (MODOS_RESPUESTA.includes(guardada.modo) && n > 0) return { estado: "encontrada", sesion: guardada, respondidas: n };
+      if (n === 0) {
+        limpiarSesionRepaso(idGuardado);
+        return { estado: "ninguna" };
+      }
     }
     // Un JSON que no se puede leer no se distingue de una sesion que nunca existio, salvo en una
     // cosa: hay que decirlo. Si no, una sesion corrupta parece «aquí no había nada».
@@ -18513,21 +18574,60 @@ window.SALIDAS_PAQUETES = {
       i = Math.min(Math.max(0, Number(guardada.sesion.i) || 0), colaSesion.length);
       entregado = false;
     }
+    let revBase = guardada.estado === "encontrada" ? (Number(guardada.sesion.rev) || 0) : 0;
+    let respuestasBase = JSON.stringify(respuestas);
+    let marcasBase = JSON.stringify(marcas);
 
     const guardar = () => {
       if (modo !== "diferida") return true;
       if (sesionObsoleta) return false;
-      if (!draftId) draftId = nuevoIdSesion();
+      // Un borrador sin ninguna elección no se comparte: obstruiría la primera elección en otra
+      // pestaña. Las sesiones genuinas siempre tienen al menos una respuesta marcada.
+      if (!Object.keys(respuestas).some((k) => elegidaEnBorrador(respuestas[k]))) return true;
       const actual = leerBorradorCompartido();
-      if (actual && typeof actual === "object" && !Array.isArray(actual)) {
-        if (actual.entregado === true) { sesionObsoleta = true; return false; }
-        if (typeof actual.id === "string" && actual.id && actual.id !== draftId) { sesionObsoleta = true; return false; }
+      const actualObj = actual && typeof actual === "object" && !Array.isArray(actual) ? actual : null;
+      if (actualObj) {
+        if (actualObj.entregado === true) { sesionObsoleta = true; return false; }
+        const idActual = typeof actualObj.id === "string" ? actualObj.id : "";
+        if (draftId && idActual && idActual !== draftId) { sesionObsoleta = true; return false; }
+        if (!draftId && idActual) { draftId = idActual; draftExistente = true; revBase = Number(actualObj.rev) || 0; }
+        if (draftExistente && !draftId) { sesionObsoleta = true; return false; }
+        const actualRev = Number(actualObj.rev) || 0;
+        if (actualRev !== revBase) {
+          // Otra pestaña guardó cambios sobre el mismo borrador. Fusionar: las respuestas
+          // remotas mandan salvo las claves que esta vista ha cambiado desde su última base.
+          let baseResp = {};
+          try { baseResp = JSON.parse(respuestasBase || "{}") || {}; } catch { baseResp = {}; }
+          const remoto = actualObj.respuestas && typeof actualObj.respuestas === "object" && !Array.isArray(actualObj.respuestas) ? actualObj.respuestas : {};
+          const local = respuestas && typeof respuestas === "object" && !Array.isArray(respuestas) ? respuestas : {};
+          const fusion = { ...remoto };
+          Object.keys(local).forEach((k) => {
+            if (JSON.stringify(local[k]) !== JSON.stringify(baseResp[k])) fusion[k] = local[k];
+          });
+          respuestas = fusion;
+          let baseMar = {};
+          try { baseMar = JSON.parse(marcasBase || "{}") || {}; } catch { baseMar = {}; }
+          const remotoMar = actualObj.marcas && typeof actualObj.marcas === "object" && !Array.isArray(actualObj.marcas) ? actualObj.marcas : {};
+          const fusionMar = { ...remotoMar };
+          Object.keys(marcas || {}).forEach((k) => {
+            if (JSON.stringify(marcas[k]) !== JSON.stringify(baseMar[k])) fusionMar[k] = marcas[k];
+          });
+          marcas = fusionMar;
+          revBase = actualRev;
+        }
       } else if (draftExistente) {
         sesionObsoleta = true;
         return false;
       }
-      const ok = escribirSesion({ id: draftId, modo, huella: huellaCola(colaSesion), cola: colaSesion, respuestas, marcas, i, entregado: false, empezada: Date.now() });
-      if (ok) draftExistente = true;
+      if (!draftId) draftId = nuevoIdSesion();
+      const siguienteRev = revBase + 1;
+      const ok = escribirSesion({ id: draftId, modo, huella: huellaCola(colaSesion), cola: colaSesion, respuestas, marcas, i, entregado: false, empezada: Date.now(), rev: siguienteRev });
+      if (ok) {
+        draftExistente = true;
+        revBase = siguienteRev;
+        respuestasBase = JSON.stringify(respuestas);
+        marcasBase = JSON.stringify(marcas);
+      }
       return ok;
     };
 
@@ -18613,6 +18713,12 @@ window.SALIDAS_PAQUETES = {
             sesionObsoleta = true;
             pintarSesionNoVigente("Otra pestaña ha empezado un examen distinto. No se han registrado respuestas nuevas.");
             return;
+          }
+          // La copia compartida es la versión vigente del borrador: si otra pestaña cambió una
+          // respuesta antes de entregar, se califica esa versión y no una instantánea vieja.
+          if (draftId && actual && typeof actual === "object" && !Array.isArray(actual) && actual.id === draftId
+            && actual.respuestas && typeof actual.respuestas === "object" && !Array.isArray(actual.respuestas)) {
+            respuestas = { ...actual.respuestas };
           }
           entregado = true;
           let respondidas = 0, aciertos = 0;
@@ -24560,7 +24666,11 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
         : 0;
       if (nuevo !== modoDe(pref) && aMedias > 0
         && !confirm(`Tienes ${aMedias} ${aMedias === 1 ? "respuesta" : "respuestas"} sin entregar en el modo diferido. Al cambiar de modo se descartan. ¿Cambiar igualmente?`)) return;
-      if (nuevo !== modoDe(pref)) borrarSesion();
+      if (nuevo !== modoDe(pref)) {
+        const idDescartar = guardada && typeof guardada === "object" && typeof guardada.id === "string" ? guardada.id : "";
+        if (idDescartar) limpiarSesionRepaso(idDescartar);
+        else borrarSesion();
+      }
       pref.modoRespuesta = nuevo;
       escribir(CLAVES.pref, pref);
       render();
