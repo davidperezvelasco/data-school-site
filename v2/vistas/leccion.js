@@ -196,8 +196,22 @@
       justificacion: "",
       estado: null
     });
+    // Si el recorte de cinco expulsa un intento de una entrega diferida, guardar su prueba
+    // aparte para que la recuperación no lo reaplique ni desplace otro intento reciente.
+    var recortados = lista.length > 5 ? lista.slice(0, lista.length - 5) : [];
     intentos[claveIntento] = lista.slice(-5);
     escribir("aprender.v1.intentos", intentos);
+    var pruebas = recortados.filter(function (it) { return it && typeof it.id === "string" && it.id.indexOf("e:") === 0; });
+    if (pruebas.length) {
+      try {
+        var aplicados = leer("aprender.v1.repaso.intentos.aplicados", {});
+        if (!aplicados || typeof aplicados !== "object" || Array.isArray(aplicados)) aplicados = {};
+        pruebas.forEach(function (it) { aplicados[it.id] = true; });
+        var claves = Object.keys(aplicados);
+        if (claves.length > 200) claves.slice(0, claves.length - 200).forEach(function (k) { delete aplicados[k]; });
+        escribir("aprender.v1.repaso.intentos.aplicados", aplicados);
+      } catch (e) { /* sin almacén: queda la prueba en el historial reciente */ }
+    }
     programarRepaso(claveIntento, !!correcta);
     notificarAprendizaje();
   }
