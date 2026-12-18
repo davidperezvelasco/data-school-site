@@ -13591,21 +13591,43 @@ window.SALIDAS_PAQUETES = {
       && typeof v.total === "number" && typeof v.respondidas === "number" && typeof v.aciertos === "number");
   };
   const migrarMapaEntregas = (legado, nuevo) => {
-    if (!legado || !nuevo || legado === nuevo) return null;
+    if (!legado || !nuevo || legado === nuevo) return { ok: true, estado: "no-aplica" };
+    let bruto;
+    try { bruto = localStorage.getItem(legado); } catch { return { ok: false, estado: "fallo-lectura-origen" }; }
+    if (bruto === null || bruto === undefined || bruto === "") return { ok: true, estado: "sin-legado" };
+    let mapa;
+    try { mapa = JSON.parse(bruto); } catch { return { ok: false, estado: "origen-invalido" }; }
+    if (Array.isArray(mapa)) return { ok: true, estado: "ya-lista" };
+    if (!mapa || typeof mapa !== "object") return { ok: true, estado: "sin-legado" };
+    if (Object.keys(mapa).length === 0) return { ok: true, estado: "sin-legado" };
+    if (!esMapaEntregas(mapa)) return { ok: false, estado: "origen-desconocido" };
+    let suyo;
+    try { suyo = localStorage.getItem(nuevo); } catch { return { ok: false, estado: "fallo-lectura-destino" }; }
+    let actual = null;
+    if (suyo !== null && suyo !== undefined && suyo !== "") {
+      try { actual = JSON.parse(suyo); } catch { return { ok: false, estado: "destino-invalido" }; }
+      if (!esMapaEntregas(actual)) {
+        if (actual && typeof actual === "object" && !Array.isArray(actual) && Object.keys(actual).length === 0) actual = null;
+        else return { ok: false, estado: "destino-invalido" };
+      }
+    }
+    const fusion = { ...mapa, ...(actual || {}) };
+    const yaPresente = Object.keys(mapa).every((k) => actual && JSON.stringify(actual[k]) === JSON.stringify(mapa[k]));
+    if (yaPresente) return { ok: true, estado: "ya-presente", mapa: fusion };
     try {
-      const bruto = localStorage.getItem(legado);
-      if (!bruto) return null;
-      const mapa = JSON.parse(bruto);
-      if (!esMapaEntregas(mapa)) return null;
-      let actual = null;
-      try {
-        const suyo = localStorage.getItem(nuevo);
-        actual = suyo ? JSON.parse(suyo) : null;
-      } catch { actual = null; }
-      const fusion = { ...mapa, ...(esMapaEntregas(actual) ? actual : {}) };
       localStorage.setItem(nuevo, JSON.stringify(fusion));
-      return fusion;
-    } catch { return null; }
+    } catch { return { ok: false, estado: "fallo-escritura" }; }
+    // La migración solo se confirma si la unión completa quedó realmente persistida.
+    let comprobado;
+    try {
+      const post = localStorage.getItem(nuevo);
+      comprobado = post ? JSON.parse(post) : null;
+    } catch { return { ok: false, estado: "fallo-verificacion" }; }
+    if (!esMapaEntregas(comprobado)) return { ok: false, estado: "fallo-verificacion" };
+    for (const k of Object.keys(fusion)) {
+      if (JSON.stringify(comprobado[k]) !== JSON.stringify(fusion[k])) return { ok: false, estado: "fallo-verificacion" };
+    }
+    return { ok: true, estado: "migrado", mapa: fusion };
   };
   const migrarEntregasLegadoGlobal = () => migrarMapaEntregas("aprender.v1.entregas", "aprender.v1.repaso.entregas");
   const leerEntregas = () => {
@@ -13618,6 +13640,11 @@ window.SALIDAS_PAQUETES = {
       const mapa = bruto ? JSON.parse(bruto) : null;
       if (mapa && typeof mapa === "object" && !Array.isArray(mapa)) return mapa;
     } catch { /* sin almacén */ }
+    try {
+      const bruto = localStorage.getItem(claveDe("aprender.v1.entregas"));
+      const legado = bruto ? JSON.parse(bruto) : null;
+      if (esMapaEntregas(legado)) return legado;
+    } catch { /* sin legado legible */ }
     return {};
   };
   const leerEpocaRepaso = () => {
@@ -13644,13 +13671,60 @@ window.SALIDAS_PAQUETES = {
       return true;
     } catch { return false; }
   };
+  const conBloqueoAlmacen = async (nombre, fn) => {
+    const clave = "aprender.v1.bloqueo." + nombre;
+    const token = Math.random().toString(36).slice(2) + "-" + Date.now().toString(36);
+    const espera = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const limite = Date.now() + 20000;
+    let tomado = false;
+    while (Date.now() < limite) {
+      let disponible = false;
+      try {
+        const bruto = localStorage.getItem(clave);
+        if (!bruto) disponible = true;
+        else {
+          try {
+            const actual = JSON.parse(bruto);
+            if (!actual || !actual.token || !(Number(actual.expira) > Date.now())) disponible = true;
+          } catch { disponible = true; }
+        }
+        if (disponible) {
+          localStorage.setItem(clave, JSON.stringify({ token, expira: Date.now() + 30000 }));
+          tomado = true;
+          break;
+        }
+      } catch { /* sin almacén: ejecutar sin bloqueo */ return fn(); }
+      await espera(15 + Math.floor(Math.random() * 20));
+    }
+    if (!tomado) return fn();
+    // Ventana de asentamiento: dos pestañas que escriben a la vez dejan un solo token vivo.
+    await espera(35 + Math.floor(Math.random() * 20));
+    try {
+      const bruto = localStorage.getItem(clave);
+      let actual = null;
+      try { actual = bruto ? JSON.parse(bruto) : null; } catch { actual = null; }
+      if (!actual || actual.token !== token) {
+        await espera(25 + Math.floor(Math.random() * 25));
+        return conBloqueoAlmacen(nombre, fn);
+      }
+    } catch { /* sin almacén: seguir */ }
+    try {
+      return await fn();
+    } finally {
+      try {
+        const bruto = localStorage.getItem(clave);
+        const actual = bruto ? JSON.parse(bruto) : null;
+        if (actual && actual.token === token) localStorage.removeItem(clave);
+      } catch { /* sin almacén */ }
+    }
+  };
   const conBloqueoSesion = (fn) => {
     try {
       if (globalThis.navigator && navigator.locks && typeof navigator.locks.request === "function") {
         return navigator.locks.request("aprender.v1.entrega" + sufijoPerfil, () => fn());
       }
-    } catch { /* usar el camino síncrono */ }
-    return Promise.resolve().then(fn);
+    } catch { /* usar reserva por almacén */ }
+    return conBloqueoAlmacen("repaso" + sufijoPerfil, fn);
   };
   const esBorradorRepaso = (x) => !!(x && typeof x === "object" && !Array.isArray(x) && typeof x.modo === "string" && !x.sesion);
   const leerSesion = () => {
@@ -13692,7 +13766,6 @@ window.SALIDAS_PAQUETES = {
   // su borrador no se toca al descartar una vista antigua.
   const limpiarSesionRepaso = (id) => {
     if (id) recordarDescartada(id);
-    avanzarEpocaRepaso();
     try {
       const bruto = sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil);
       const propia = bruto ? JSON.parse(bruto) : null;
@@ -13709,6 +13782,7 @@ window.SALIDAS_PAQUETES = {
     );
     if (coincide) {
       try { localStorage.removeItem(CLAVE_BORRADOR); } catch { /* sin almacén */ }
+      avanzarEpocaRepaso();
     }
   };
 
@@ -18610,7 +18684,29 @@ window.SALIDAS_PAQUETES = {
     let respuestasBase = JSON.stringify(respuestas);
     let marcasBase = JSON.stringify(marcas);
     const respuestasEditadas = new Set();
-    const epocaVista = leerEpocaRepaso();
+    let epocaVista = leerEpocaRepaso();
+    const respuestasVistas = {};
+    for (const k of colaSesion) {
+      const r = respuestas[k];
+      if (elegidaEnBorrador(r)) respuestasVistas[k] = r.elegida;
+    }
+    const opcionesDe = (mapa) => {
+      const salida = {};
+      for (const k of colaSesion) {
+        const r = mapa && typeof mapa === "object" ? mapa[k] : null;
+        if (elegidaEnBorrador(r)) salida[k] = r.elegida;
+      }
+      return salida;
+    };
+    const diferenciasVistas = (mapa) => {
+      const actuales = opcionesDe(mapa);
+      const claves = new Set([...Object.keys(actuales), ...Object.keys(respuestasVistas)]);
+      const dif = [];
+      for (const k of claves) {
+        if (actuales[k] !== respuestasVistas[k]) dif.push(k);
+      }
+      return dif;
+    };
     idRepasoVisible = draftId || null;
 
     const guardar = async () => {
@@ -18621,6 +18717,9 @@ window.SALIDAS_PAQUETES = {
       if (!Object.keys(respuestas).some((k) => elegidaEnBorrador(respuestas[k]))) return true;
       return conBloqueoSesion(() => {
         if (sesionObsoleta) return false;
+        // Una vista en blanco solo puede crear si sigue en la generación vigente: una vista
+        // anterior a un descarte no puede adelantarse al examen reiniciado.
+        if (!draftId && !draftExistente && leerEpocaRepaso() !== epocaVista) { sesionObsoleta = true; return false; }
         const actual = leerBorradorCompartido();
         const actualObj = actual && typeof actual === "object" && !Array.isArray(actual) ? actual : null;
         if (actualObj) {
@@ -18681,27 +18780,6 @@ window.SALIDAS_PAQUETES = {
         return ok;
       });
     };
-
-    const sincronizarConCompartido = () => conBloqueoSesion(() => {
-      const actual = leerBorradorCompartido();
-      if (!draftId || !actual || typeof actual !== "object" || Array.isArray(actual)
-        || actual.entregado === true || actual.id !== draftId
-        || !actual.respuestas || typeof actual.respuestas !== "object" || Array.isArray(actual.respuestas)) return 0;
-      const antes = respuestas && typeof respuestas === "object" ? respuestas : {};
-      const remoto = actual.respuestas;
-      let conflictos = 0;
-      for (const k of colaSesion) {
-        const a = antes[k], b = remoto[k];
-        if (elegidaEnBorrador(a) && elegidaEnBorrador(b) && a.elegida !== b.elegida) conflictos++;
-      }
-      respuestas = { ...remoto };
-      if (actual.marcas && typeof actual.marcas === "object" && !Array.isArray(actual.marcas)) marcas = { ...actual.marcas };
-      respuestasBase = JSON.stringify(respuestas);
-      marcasBase = JSON.stringify(marcas);
-      revBase = Number(actual.rev) || 0;
-      respuestasEditadas.clear();
-      return conflictos;
-    });
 
     function pintarSesionNoVigente(mensaje) {
       mensajeNoVigente = mensaje;
@@ -18773,25 +18851,62 @@ window.SALIDAS_PAQUETES = {
             return;
           }
           const actual = leerBorradorCompartido();
-          const idActual = actual && typeof actual === "object" && typeof actual.id === "string" ? actual.id : "";
+          const actualObj = actual && typeof actual === "object" && !Array.isArray(actual) ? actual : null;
+          const idActual = actualObj && typeof actualObj.id === "string" ? actualObj.id : "";
           if (draftExistente) {
-            if (!actual || actual.entregado === true || (idActual && idActual !== draftId)) {
+            if (!actualObj || actualObj.entregado === true || (idActual && idActual !== draftId)) {
               sesionObsoleta = true;
               limpiarSesionRepaso(draftId);
               pintarSesionNoVigente("Este examen ya no está vigente en otra pestaña. No se han registrado respuestas nuevas.");
               return;
             }
-          } else if (actual && typeof actual === "object" && !Array.isArray(actual) && idActual && idActual !== draftId) {
+          } else if (actualObj && idActual && idActual !== draftId) {
             sesionObsoleta = true;
             pintarSesionNoVigente("Otra pestaña ha empezado un examen distinto. No se han registrado respuestas nuevas.");
             return;
           }
-          // La copia compartida es la versión vigente del borrador: si otra pestaña cambió una
-          // respuesta antes de entregar, se califica esa versión y no una instantánea vieja.
-          if (draftId && actual && typeof actual === "object" && !Array.isArray(actual) && actual.id === draftId
-            && actual.respuestas && typeof actual.respuestas === "object" && !Array.isArray(actual.respuestas)) {
-            respuestas = { ...actual.respuestas };
+          if (actualObj) {
+            if (actualObj.modo && actualObj.modo !== modo) {
+              sesionObsoleta = true;
+              pintarSesionNoVigente("La sesión ha cambiado de modo en otra pestaña. Recarga para ver la sesión actual; no se han registrado respuestas nuevas.");
+              return;
+            }
+            if (typeof actualObj.huella === "string" && actualObj.huella !== huellaCola(colaSesion)) {
+              sesionObsoleta = true;
+              pintarSesionNoVigente("La lista de preguntas ha cambiado en otra pestaña. Recarga para ver la sesión actual; no se han registrado respuestas nuevas.");
+              return;
+            }
+          }
+          // Dentro del mismo bloqueo se compara la versión vigente con lo que esta vista mostró
+          // y se califica de una vez: ninguna otra pestaña puede colar una respuesta a medias.
+          if (draftId && actualObj && actualObj.id === draftId
+            && actualObj.respuestas && typeof actualObj.respuestas === "object" && !Array.isArray(actualObj.respuestas)) {
+            respuestas = { ...actualObj.respuestas };
+            if (actualObj.marcas && typeof actualObj.marcas === "object" && !Array.isArray(actualObj.marcas)) marcas = { ...actualObj.marcas };
+            respuestasBase = JSON.stringify(respuestas);
+            marcasBase = JSON.stringify(marcas);
+            revBase = Number(actualObj.rev) || 0;
             respuestasEditadas.clear();
+          }
+          const dif = diferenciasVistas(respuestas);
+          if (dif.length > 0) {
+            const idx = colaSesion.indexOf(dif[0]);
+            if (idx >= 0) i = idx;
+            avisoContinuada = false;
+            pintar();
+            const n = dif.length;
+            const seguir = confirm(`Otra pestaña ha cambiado ${n} ${n === 1 ? "respuesta" : "respuestas"} y la vista se ha actualizado a la revisión vigente. ¿Entregar con esta versión?`);
+            if (!seguir) return;
+            for (const k of colaSesion) {
+              const r = respuestas[k];
+              if (elegidaEnBorrador(r)) respuestasVistas[k] = r.elegida;
+              else delete respuestasVistas[k];
+            }
+          }
+          const sinResponder = colaSesion.filter((k) => !elegidaEnBorrador(respuestas[k])).length;
+          if (sinResponder) {
+            const pendientesTexto = sinResponder === 1 ? "Queda 1 pregunta sin responder." : `Quedan ${sinResponder} preguntas sin responder.`;
+            if (!confirm(`${pendientesTexto} ¿Entregar de todas formas? Las que están en blanco no contarán como intento.`)) return;
           }
           entregado = true;
           let respondidas = 0, aciertos = 0;
@@ -18901,6 +19016,10 @@ window.SALIDAS_PAQUETES = {
         const veredicto = PlanHoy.validarBorrador(crudo, { clave, opciones: opciones || undefined });
         return veredicto.ok ? crudo : null;
       })();
+      if (modo === "diferida") {
+        if (r && elegidaEnBorrador(r)) respuestasVistas[clave] = r.elegida;
+        else delete respuestasVistas[clave];
+      }
       const rt = reintentos.get(clave) || estadoReintentos({}, "", null);
       const abierta = ahora();
       const preguntasBlanco = colaSesion.filter((k) => !elegidaEnBorrador(respuestas[k])).length;
@@ -18931,7 +19050,9 @@ window.SALIDAS_PAQUETES = {
         avisoContinuada = false;
         const viejo = draftId;
         limpiarSesionRepaso(viejo);
+        epocaVista = leerEpocaRepaso();
         respuestas = {}; marcas = marcasDe(); i = 0; entregado = false; sesionObsoleta = false;
+        for (const k of Object.keys(respuestasVistas)) delete respuestasVistas[k];
         // La vista reiniciada no adopta un examen ajeno posterior: usa una identidad local nueva.
         draftId = nuevoIdSesion(); draftExistente = false;
         idRepasoVisible = draftId;
@@ -19007,6 +19128,7 @@ window.SALIDAS_PAQUETES = {
           $("#sesion-continuada")?.remove();
           respuestas[clave] = { elegida, correcta: null, seguro: null, segundos };
           respuestasEditadas.add(clave);
+          respuestasVistas[clave] = elegida;
           const reflejarEleccion = () => {
             const sinResponder = colaSesion.filter((k) => !elegidaEnBorrador(respuestas[k])).length;
             $$(".opcion", contenedor).forEach((b) => {
@@ -19087,26 +19209,18 @@ window.SALIDAS_PAQUETES = {
         pintar();
       });
       $("#repaso-entregar", contenedor)?.addEventListener("click", async () => {
-        if (modo === "diferida" && !entregado) {
-          const conflictos = await sincronizarConCompartido();
-          if (conflictos > 0) {
-            pintar();
-            const seguir = confirm("Otra pestaña ha cambiado tus respuestas y la vista se ha actualizado a la revisión vigente. ¿Entregar con la versión actual?");
-            if (!seguir) return;
-          }
+        if (modo === "diferida") {
+          const hecha = await entregarDiferida();
+          if (hecha) pintarEntregado();
+          return;
         }
         const sinResponder = colaSesion.filter((k) => !elegidaEnBorrador(respuestas[k])).length;
         // Avisar de lo que queda en blanco no es un estorbo: entregar sin querer veinte preguntas
         // en blanco es la forma mas rapida de que el examen diga que no sabes nada cuando si sabes.
         const pendientesTexto = sinResponder === 1 ? "Queda 1 pregunta sin responder." : `Quedan ${sinResponder} preguntas sin responder.`;
         if (sinResponder && !confirm(`${pendientesTexto} ¿Entregar de todas formas? Las que están en blanco no contarán como intento.`)) return;
-        if (modo === "diferida") {
-          const hecha = await entregarDiferida();
-          if (hecha) pintarEntregado();
-        } else {
-          cerrarSesion();
-          pintarEntregado();
-        }
+        cerrarSesion();
+        pintarEntregado();
       });
       $("#probar-otra-vez", contenedor)?.addEventListener("click", () => {
         $$(".opcion", contenedor).forEach((b) => { if (!b.disabled) b.classList.remove("incorrecta", "elegida"); });
@@ -20237,7 +20351,19 @@ function marcarNavegacion(vista) {
   function ejecutarMigracionAlArranque() {
     // Preservar el antiguo mapa de entregas de Repaso antes de que la migración normalice
     // `aprender.v1.entregas` como lista de T34 (en invitado ambos comparten esa clave histórica).
-    try { leerEntregas(); } catch { /* sin almacén o sin mapa */ }
+    let estadoGlobal;
+    try { estadoGlobal = migrarEntregasLegadoGlobal(); } catch { estadoGlobal = { ok: false, estado: "fallo" }; }
+    try {
+      const activo = migrarMapaEntregas(claveDe("aprender.v1.entregas"), CLAVE_ENTREGAS);
+      if (activo && !activo.ok) estadoGlobal = activo;
+    } catch { /* sin legado activo */ }
+    if (!estadoGlobal.ok) {
+      // Si no se pudo confirmar la unión, no se normaliza ni sustituye nada: origen y destino
+      // quedan intactos para reintentar cuando haya espacio o se recupere el lector.
+      RESULTADO_MIGRACION = { ok: false, tipo: "error", motivo: "no se ha podido preservar el registro histórico de Repaso; no se ha tocado la migración" };
+      try { window.__migracion = RESULTADO_MIGRACION; } catch (e) { /* sin ventana */ }
+      return;
+    }
     if (typeof Migracion === "undefined") return;
     const almacen = {
       get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -21472,8 +21598,12 @@ async function render() {
   let BORRADOR_PROYECTO = leer("aprender.v1.entrega-borrador", null);
   const leerHistorialProyectoActual = () => {
     // Antes de tocar la clave global de T34, preservar cualquier mapa histórico de Repaso
-    // (el del invitado es global aunque el perfil activo sea otro).
-    migrarEntregasLegadoGlobal();
+    // (el del invitado es global aunque el perfil activo sea otro). Solo se continúa si la
+    // unión quedó confirmada en su clave nueva.
+    const migGlobal = migrarEntregasLegadoGlobal();
+    if (!migGlobal.ok) {
+      return { ok: false, motivo: "no se ha podido preservar el registro histórico de Repaso; libera espacio o corrige el almacenamiento e inténtalo de nuevo" };
+    }
     try { migrarMapaEntregas(claveDe("aprender.v1.entregas"), CLAVE_ENTREGAS); } catch { /* sin legado activo */ }
     try {
       const bruto = localStorage.getItem("aprender.v1.entregas");
@@ -21500,7 +21630,9 @@ async function render() {
     // lee «nombre%3A» en vez de «nombre:».
     let aviso = String(arg || "");
     try { aviso = decodeURIComponent(aviso); } catch { /* tal cual */ }
-    const b = BORRADOR_PROYECTO || { nombre: "", contenido: "" };
+    let enEdicion = null;
+    try { enEdicion = globalThis.__borradorProyectoEnEdicion || null; } catch (e) { enEdicion = null; }
+    const b = enEdicion || BORRADOR_PROYECTO || { nombre: "", contenido: "" };
     const historial = Array.isArray(ENTREGAS_HECHAS) ? ENTREGAS_HECHAS : [];
     const ultima = historial.length ? historial[historial.length - 1] : null;
 
@@ -21557,6 +21689,7 @@ async function render() {
     if (t2.closest("[data-guardar-borrador]")) {
       const n = (document.querySelector("[data-entrega-nombre]") || {}).value || "";
       const c = (document.querySelector("[data-entrega-contenido]") || {}).value || "";
+      try { globalThis.__borradorProyectoEnEdicion = null; } catch (e) { /* memoria */ }
       guardarBorradorProyecto(n, c);
       location.hash = "#/proyecto/guardado";
       return;
@@ -21575,22 +21708,34 @@ async function render() {
     ev.preventDefault();
     const nombre = String((form.querySelector("[data-entrega-nombre]") || {}).value || "");
     const contenido = String((form.querySelector("[data-entrega-contenido]") || {}).value || "");
+    const recordarLectura = (campos) => {
+      const borrador = { nombre: String(campos.nombre || ""), contenido: String(campos.contenido || ""), ts: Date.now() };
+      BORRADOR_PROYECTO = borrador;
+      try { globalThis.__borradorProyectoEnEdicion = borrador; } catch (e) { /* memoria */ }
+    };
     const entregar = () => {
       // Releer dentro del bloqueo: dos envíos solapados no pueden confirmar la misma versión.
       const lectura = leerHistorialProyectoActual();
       if (!lectura.ok) {
+        recordarLectura({ nombre, contenido });
         location.hash = "#/proyecto/error:" + encodeURIComponent(lectura.motivo);
         return;
       }
       const r = Entregas.versionar(lectura.lista, { nombre, contenido }, new Date().toISOString().slice(0, 10));
-      if (!r.ok) { location.hash = "#/proyecto/error:" + encodeURIComponent(r.motivo); return; }
+      if (!r.ok) {
+        recordarLectura({ nombre, contenido });
+        location.hash = "#/proyecto/error:" + encodeURIComponent(r.motivo);
+        return;
+      }
       try {
         localStorage.setItem("aprender.v1.entregas", JSON.stringify(r.historial));
       } catch {
+        recordarLectura({ nombre, contenido });
         location.hash = "#/proyecto/error:" + encodeURIComponent("no se ha podido guardar el historial de proyectos");
         return;
       }
       ENTREGAS_HECHAS = r.historial;
+      try { globalThis.__borradorProyectoEnEdicion = null; } catch (e) { /* memoria */ }
       guardarBorradorProyecto(nombre, contenido);
       location.hash = "#/proyecto/entregado";
     };
@@ -21598,9 +21743,12 @@ async function render() {
       if (globalThis.navigator && navigator.locks && typeof navigator.locks.request === "function") {
         navigator.locks.request("aprender.v1.t34", () => { entregar(); });
       } else {
-        entregar();
+        conBloqueoAlmacen("t34", () => { entregar(); });
       }
-    } catch { entregar(); }
+    } catch {
+      recordarLectura({ nombre, contenido });
+      location.hash = "#/proyecto/error:" + encodeURIComponent("no se ha podido coordinar la entrega; inténtalo de nuevo");
+    }
   });
 
     // ── Proyectos (T35) ─────────────────────────────────────────────────────────
