@@ -196,12 +196,46 @@
       justificacion: "",
       estado: null
     });
-    // Si el recorte de cinco expulsa un intento de una entrega diferida, guardar su prueba
-    // aparte para que la recuperación no lo reaplique ni desplace otro intento reciente.
+    // Si el recorte de cinco expulsa un intento de una entrega diferida, primero se asegura su
+    // prueba en el propio registro pendiente (actualizar un bit no cambia la longitud) y solo
+    // después se escribe el historial recortado. Si no se puede acreditar, se aplaza.
     var recortados = lista.length > 5 ? lista.slice(0, lista.length - 5) : [];
+    var pruebas = recortados.filter(function (it) { return it && typeof it.id === "string" && it.id.indexOf("e:") === 0; });
+    if (pruebas.length) {
+      var claveEntregas = clave("aprender.v1.repaso.entregas");
+      var entregas = null;
+      try { entregas = JSON.parse(localStorage.getItem(claveEntregas) || "{}"); } catch (e) { entregas = null; }
+      if (!entregas || typeof entregas !== "object" || Array.isArray(entregas)) return false;
+      var cambioBits = false;
+      for (var p = 0; p < pruebas.length; p++) {
+        var idPrueba = pruebas[p].id;
+        var encontrada = false;
+        Object.keys(entregas).forEach(function (idReg) {
+          var reg = entregas[idReg];
+          if (!reg || reg.estado !== "pendiente" || !Array.isArray(reg.detalle)) return;
+          for (var idx = 0; idx < reg.detalle.length; idx++) {
+            var item = reg.detalle[idx];
+            if (!Array.isArray(item)) continue;
+            if ("e:" + idReg + ":" + item[0] === idPrueba) {
+              encontrada = true;
+              var longitud = reg.detalle.length * 2 + 1;
+              var bits = typeof reg.a === "string" && reg.a.length === longitud ? reg.a.split("") : new Array(longitud).fill("0");
+              if (bits[2 * idx] !== "1") { bits[2 * idx] = "1"; reg.a = bits.join(""); cambioBits = true; }
+            }
+          }
+        });
+        if (!encontrada) {
+          // La entrega ya no está pendiente (completa o descartada) o el intento no es suyo.
+          continue;
+        }
+      }
+      if (cambioBits) {
+        try { localStorage.setItem(claveEntregas, JSON.stringify(entregas)); }
+        catch (e) { return false; }
+      }
+    }
     intentos[claveIntento] = lista.slice(-5);
     escribir("aprender.v1.intentos", intentos);
-    var pruebas = recortados.filter(function (it) { return it && typeof it.id === "string" && it.id.indexOf("e:") === 0; });
     if (pruebas.length) {
       try {
         var aplicados = leer("aprender.v1.repaso.intentos.aplicados", {});
@@ -210,10 +244,11 @@
         var claves = Object.keys(aplicados);
         if (claves.length > 200) claves.slice(0, claves.length - 200).forEach(function (k) { delete aplicados[k]; });
         escribir("aprender.v1.repaso.intentos.aplicados", aplicados);
-      } catch (e) { /* sin almacén: queda la prueba en el historial reciente */ }
+      } catch (e) { /* la prueba ya quedó en el registro pendiente */ }
     }
     programarRepaso(claveIntento, !!correcta);
     notificarAprendizaje();
+    return true;
   }
 
   function copiarTexto(texto) {
@@ -266,9 +301,14 @@
             if (explicacion && explicacion.parentNode) explicacion.parentNode.insertBefore(veredicto, explicacion);
             else quiz.appendChild(veredicto);
           }
-          veredicto.textContent = correcta ? "Respuesta correcta." : "Respuesta incorrecta. Revisa la explicación.";
-          quiz.setAttribute("data-respondida", "1");
-          registrarIntento(id, indice, elegida, correcta);
+          var registrado = registrarIntento(id, indice, elegida, correcta);
+          if (registrado === false) {
+            veredicto.textContent = "No se ha podido guardar el intento: falta espacio para asegurar una entrega pendiente. Inténtalo de nuevo cuando haya sitio.";
+            veredicto.setAttribute("role", "alert");
+          } else {
+            veredicto.textContent = correcta ? "Respuesta correcta." : "Respuesta incorrecta. Revisa la explicación.";
+            quiz.setAttribute("data-respondida", "1");
+          }
           try { veredicto.focus({ preventScroll: false }); } catch (e) { veredicto.focus(); }
         });
       });

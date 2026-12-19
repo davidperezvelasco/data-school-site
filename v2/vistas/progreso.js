@@ -153,6 +153,11 @@
   }
 
   function exportar() {
+    if (window.DataSchoolUI && typeof window.DataSchoolUI.prepararExportacion === "function") {
+      var prep;
+      try { prep = window.DataSchoolUI.prepararExportacion(); } catch (e) { prep = { ok: false, mensaje: "No se ha podido comprobar el estado de Repaso; no se ha exportado la copia." }; }
+      if (!prep || !prep.ok) return { ok: false, mensaje: (prep && prep.mensaje) || "No se ha podido preparar la exportación; no se ha exportado nada." };
+    }
     var activas = clavesActivas();
     var datos = { version: 1, exportado: new Date().toISOString(), perfil: perfil(), claves: {} };
     var n = 0;
