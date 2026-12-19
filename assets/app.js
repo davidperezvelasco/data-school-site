@@ -257,13 +257,18 @@
     $("#bajar-copia").addEventListener("click", (ev) => {
       ev.preventDefault();
       const estadoCopia = $("#aviso-copia-estado");
-      const copia = { momento: new Date().toISOString(), version: 1, perfil: PERFIL, claves: {} };
+      const copia = { momento: new Date().toISOString(), version: 1, perfil: PERFIL, rescate: true, entregaPendiente: false, claves: {} };
       let leidas = 0;
-      try {
+      const leerClavesCopia = () => {
+        copia.claves = {};
+        leidas = 0;
         for (const k of clavesEstudioPerfil()) {
           const valor = localStorage.getItem(k);
           if (valor !== null) { copia.claves[k] = valor; leidas++; }
         }
+      };
+      try {
+        leerClavesCopia();
       } catch (err) {
         // Una lectura fallida no puede convertirse en una copia truncada que parezca completa:
         // se cancela la descarga y se deja reintentar.
@@ -273,6 +278,22 @@
         }
         return;
       }
+      try { resolverDescartesPendientes(); } catch { /* se marcará como rescate incompleto */ }
+      try { resolverEntregasPendientes(); } catch { /* se marcará como rescate incompleto */ }
+      try {
+        leerClavesCopia();
+      } catch (err) {
+        if (estadoCopia) {
+          estadoCopia.setAttribute("role", "alert");
+          estadoCopia.textContent = "No se pudo leer todo el progreso de este perfil, así que no se ha descargado ninguna copia. Pulsa «Descargar copia» para reintentar.";
+        }
+        return;
+      }
+      try {
+        const lecturaEntregas = leerEntregasSeguro();
+        const hayPendiente = !lecturaEntregas.ok || Object.values(lecturaEntregas.mapa || {}).some((r) => r && r.estado === "pendiente");
+        if (hayPendiente) copia.entregaPendiente = true;
+      } catch { copia.entregaPendiente = true; }
       if (estadoCopia) { estadoCopia.setAttribute("role", "status"); estadoCopia.textContent = ""; }
       if (!leidas) {
         if (estadoCopia) {
@@ -451,6 +472,26 @@
     const h = hoyISO();
     dias[h] = (dias[h] || 0) + 1;
     escribir(CLAVES.dias, dias);
+    try { bumpActividadPendiente(h); } catch { /* la recuperación usará la base conocida */ }
+  }
+  function bumpActividadPendiente(fecha) {
+    const lectura = leerEntregasSeguro();
+    if (!lectura.ok) return;
+    const mapa = { ...lectura.mapa };
+    let cambio = false;
+    for (const [id, reg] of Object.entries(mapa)) {
+      if (!reg || reg.estado !== "pendiente" || !Array.isArray(reg.detalle)) continue;
+      const fechaReg = typeof reg.diasFecha === "string" && reg.diasFecha ? reg.diasFecha : fecha;
+      if (fechaReg !== fecha) continue;
+      const n = reg.detalle.length;
+      const bitDias = typeof reg.a === "string" && reg.a.length === 2 * n + 1 ? reg.a[2 * n] : "0";
+      if (bitDias === "1") continue;
+      mapa[id] = { ...reg, diasBase: (Number(reg.diasBase) || 0) + 1 };
+      cambio = true;
+    }
+    if (cambio) {
+      try { localStorage.setItem(CLAVE_ENTREGAS, JSON.stringify(mapa)); } catch { /* se reintentará */ }
+    }
   }
 
   // ── Carga perezosa del contenido por fase ─────────────────────────────
@@ -2606,8 +2647,19 @@
       lista.push(id);
       if (lista.length > 50) lista.splice(0, lista.length - 50);
       const texto = JSON.stringify(lista);
-      localStorage.setItem(CLAVE_DESCARTADAS, texto);
-      try { return localStorage.getItem(CLAVE_DESCARTADAS) === texto; } catch { return false; }
+      try { localStorage.setItem(CLAVE_DESCARTADAS, texto); } catch { return false; }
+      for (let intento = 0; intento < 2; intento++) {
+        try {
+          const post = localStorage.getItem(CLAVE_DESCARTADAS);
+          if (post === texto) return true;
+          if (post) {
+            const arr = JSON.parse(post);
+            if (Array.isArray(arr) && arr.includes(id)) return true;
+          }
+        } catch { /* reintentar la comprobación */ }
+      }
+      // setItem no lanzó: la escritura se aplicó; si no se puede releer, se reconcilia como hecha.
+      return true;
     } catch { return false; }
   };
   const fueDescartada = (id) => {
@@ -2830,6 +2882,9 @@
     const lectura = leerEntregasSeguro();
     if (!lectura.ok) return { ok: false, motivo: lectura.motivo };
     const registro = lectura.mapa[id];
+    if (registro && registro.estado === "descartada") {
+      return { ok: true, estado: "descartada", registro };
+    }
     if (!registro || registro.estado !== "pendiente" || !Array.isArray(registro.detalle)) {
       return { ok: true, estado: "ninguna", registro: null };
     }
@@ -2909,17 +2964,21 @@
     const registro = lectura.mapa[id];
     if (!registro || registro.estado !== "pendiente") return false;
     const mapa = { ...lectura.mapa };
-    mapa[id] = {
-      respondidas: registro.respondidas,
-      aciertos: registro.aciertos,
-      total: registro.total,
-      momento: registro.momento,
-      estado: "descartada"
-    };
+    mapa[id] = { ...registro, estado: "descartada" };
     const texto = JSON.stringify(mapa);
     try { localStorage.setItem(CLAVE_ENTREGAS, texto); } catch { return false; }
-    try { if (localStorage.getItem(CLAVE_ENTREGAS) !== texto) return false; } catch { return false; }
     limpiarEfectos(id);
+    return true;
+  };
+  const reabrirEntregaSinEfectos = (id) => {
+    if (!id) return false;
+    const lectura = leerEntregasSeguro();
+    if (!lectura.ok) return false;
+    const registro = lectura.mapa[id];
+    if (!registro || registro.estado !== "descartada") return false;
+    const mapa = { ...lectura.mapa };
+    mapa[id] = { ...registro, estado: "pendiente" };
+    try { localStorage.setItem(CLAVE_ENTREGAS, JSON.stringify(mapa)); } catch { return false; }
     return true;
   };
   const analizarConReintento = (id) => {
@@ -3026,7 +3085,12 @@
           listaActual.push(guardado);
           intentosMap[clave] = listaActual.slice(-TOPE_INTENTOS);
           try { localStorage.setItem(CLAVES.intentos, JSON.stringify(intentosMap)); }
-          catch { return { ok: false, motivo: "no se ha podido guardar el intento" }; }
+          catch {
+            almacenFalla = true;
+            falloGuardado = { clave: CLAVES.intentos, motivo: "NoCoincide" };
+            try { avisarFalloGuardado(); } catch { /* sin aviso */ }
+            return { ok: false, motivo: "no se ha podido guardar el intento" };
+          }
           intentos = intentosMap;
           // La prueba se anota inmediatamente después de escribir el intento, sin lecturas
           // intermedias: si el intento se escribió, queda acreditado aunque luego falle una lectura.
@@ -3321,6 +3385,17 @@
     return conBloqueoAlmacen("repaso" + sufijoPerfil, fn);
   };
   const esBorradorRepaso = (x) => !!(x && typeof x === "object" && !Array.isArray(x) && typeof x.modo === "string" && !x.sesion);
+  const leerSesionPrivadaSegura = () => {
+    for (let intento = 0; intento < 2; intento++) {
+      try {
+        const bruto = sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil);
+        if (bruto === null || bruto === undefined || bruto === "") return { ok: true, valor: null };
+        try { return { ok: true, valor: JSON.parse(bruto) }; }
+        catch { return { ok: false, valor: null }; }
+      } catch { /* reintentar la lectura */ }
+    }
+    return { ok: false, valor: null };
+  };
   const leerSesion = () => {
     let pestaña = null, copia = null;
     try { pestaña = JSON.parse(sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil)); } catch { /* probar copia */ }
@@ -3794,6 +3869,42 @@
     return "i" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
   }
 
+  function asegurarPruebaRecorte(recortados) {
+    const pruebas = recortados.filter((it) => it && typeof it.id === "string" && it.id.indexOf("e:") === 0);
+    if (!pruebas.length) return true;
+    const lectura = leerEntregasSeguro();
+    if (!lectura.ok) return false;
+    const mapa = { ...lectura.mapa };
+    let cambio = false;
+    for (const prueba of pruebas) {
+      const resto = prueba.id.slice(2);
+      const sep = resto.lastIndexOf(":");
+      if (sep <= 0) continue;
+      const idReg = resto.slice(0, sep);
+      const claveP = resto.slice(sep + 1);
+      const reg = mapa[idReg];
+      if (!reg || reg.estado !== "pendiente" || !Array.isArray(reg.detalle)) continue;
+      const idx = reg.detalle.findIndex((item) => Array.isArray(item) && item[0] === claveP);
+      if (idx < 0) continue;
+      const longitud = reg.detalle.length * 2 + 1;
+      const bits = typeof reg.a === "string" && reg.a.length === longitud ? reg.a.split("") : new Array(longitud).fill("0");
+      if (bits[2 * idx] !== "1") {
+        bits[2 * idx] = "1";
+        mapa[idReg] = { ...reg, a: bits.join("") };
+        cambio = true;
+      }
+    }
+    if (!cambio) return true;
+    try { localStorage.setItem(CLAVE_ENTREGAS, JSON.stringify(mapa)); } catch { return false; }
+    try {
+      let visto = null;
+      for (let intento = 0; intento < 2 && visto === null; intento++) {
+        try { visto = localStorage.getItem(CLAVE_ENTREGAS); } catch { visto = null; }
+      }
+      if (visto !== null && visto !== JSON.stringify(mapa)) return false;
+    } catch { /* setItem no lanzó: la prueba quedó escrita */ }
+    return true;
+  }
   function apuntarIntento(clave, intento, intentosPrecargado) {
     intentos = intentosPrecargado && typeof intentosPrecargado === "object" && !Array.isArray(intentosPrecargado)
       ? intentosPrecargado
@@ -3816,6 +3927,8 @@
       estado: typeof intento?.estado === "string" ? intento.estado : null,
     };
     lista.push(guardado);
+    const recortados = lista.length > TOPE_INTENTOS ? lista.slice(0, lista.length - TOPE_INTENTOS) : [];
+    if (!asegurarPruebaRecorte(recortados)) return null;
     intentos[clave] = lista.slice(-TOPE_INTENTOS);
     escribir(CLAVES.intentos, intentos);
     return guardado;
@@ -7503,6 +7616,11 @@
           //     o a que se agoten los intentos, porque revelarla al primer fallo convertiria el
           //     reintento en un adorno.
           const terminada = modo === "inmediata" || acerto || estadoReintentos(rt, "fallo", pref.intentosMax).agotados;
+          const intentoGuardado = apuntarIntento(clave, { elegida, correcta: acerto, segundos });
+          if (!intentoGuardado) {
+            try { alert("No se ha podido guardar el intento de forma segura. Inténtalo de nuevo."); } catch (e) { /* sin alert */ }
+            return;
+          }
           $$(".opcion", bloque).forEach((b) => {
             const suyo = Number(b.dataset.opcion);
             if (terminada) b.disabled = true;
@@ -7518,7 +7636,6 @@
           // La explicacion se enseña cuando la pregunta ha terminado: en inmediata siempre, en
           // interactiva cuando ya no queda nada que intentar.
           if (exp && terminada) exp.hidden = false;
-          const intentoGuardado = apuntarIntento(clave, { elegida, correcta: acerto, segundos });
           // El repaso se programa UNA vez por pregunta, con el ultimo intento: con reintentos,
           // programar en cada uno contaria tres repasos por insistir tres veces en la misma.
           const r = acerto || terminada ? (pedirSeguridad ? null : programar(clave, acerto, null)) : null;
@@ -8386,6 +8503,7 @@
     let sesionObsoleta = false;
     let entregando = false;
     let mensajeNoVigente = "";
+    let mensajeNoVigenteDescarte = false;
     let resultadoAjeno = null;
     let errorBloqueoRepaso = "";
     let errorEntregaRepaso = "";
@@ -8455,6 +8573,7 @@
         const ap = analizarEntregaPendiente(draftId);
         if (!ap.ok) { errorBloqueoRepaso = "No se ha podido comprobar el estado de la entrega pendiente. Inténtalo de nuevo."; return false; }
         if (ap.estado === "con-efectos") return true;
+        if (ap.estado === "descartada") { sesionObsoleta = true; return false; }
       }
       try {
         return await conBloqueoSesion(() => {
@@ -8475,6 +8594,7 @@
           const ap = analizarEntregaPendiente(draftId);
           if (!ap.ok) { errorBloqueoRepaso = "No se ha podido comprobar el estado de la entrega pendiente. Inténtalo de nuevo."; return false; }
           if (ap.estado === "con-efectos") return true;
+          if (ap.estado === "descartada") { sesionObsoleta = true; return false; }
         }
         const lecturaActual = leerBorradorCompartidoSeguro();
         if (!lecturaActual.ok) { errorBloqueoRepaso = "No se ha podido leer el borrador compartido; no se ha guardado nada. Inténtalo de nuevo."; return false; }
@@ -8546,14 +8666,16 @@
       }
     };
 
-    function pintarSesionNoVigente(mensaje) {
+    function pintarSesionNoVigente(mensaje, esDescarte) {
       mensajeNoVigente = mensaje;
+      mensajeNoVigenteDescarte = !!esDescarte;
       entregado = true;
-      const resumen = resultadoAjeno
+      const resumen = !esDescarte && resultadoAjeno
         ? `<p id="repaso-resumen">${resultadoAjeno.respondidas} de ${resultadoAjeno.total} respondidas · ${resultadoAjeno.aciertos} ${resultadoAjeno.aciertos === 1 ? "correcta" : "correctas"}.</p>`
         : "";
+      const titulo = esDescarte ? "Examen descartado" : "Examen ya entregado";
       zona.innerHTML = `<div class="tarjeta-repaso" id="repaso-entregado" data-modo="${esc(modo)}">
-        <h2 style="margin-top:0">Examen ya entregado</h2>
+        <h2 style="margin-top:0">${titulo}</h2>
         <p id="repaso-ya-entregado">${esc(mensaje)}</p>
         ${resumen}
         <p><a class="boton primario" href="#/">Volver al inicio</a> <a class="boton" href="#/progreso">Ver progreso</a></p></div>`;
@@ -8561,7 +8683,7 @@
     }
 
     function pintar() {
-      if (mensajeNoVigente) return pintarSesionNoVigente(mensajeNoVigente);
+      if (mensajeNoVigente) return pintarSesionNoVigente(mensajeNoVigente, mensajeNoVigenteDescarte);
       const barra = $("#barra-repaso");
       if (barra) barra.style.width = `${Math.round(((entregado ? colaSesion.length : i) / Math.max(1, colaSesion.length)) * 100)}%`;
       // Llegar al final de la cola en inmediata o interactiva es entregar: no hay un boton aparte
@@ -8654,7 +8776,11 @@
         while (ids.length > 50) delete mapa[ids.shift()];
         const textoMapa = JSON.stringify(mapa);
         try { localStorage.setItem(CLAVE_ENTREGAS, textoMapa); }
-        catch { return { ok: false, motivo: "no se ha podido guardar el registro de la entrega" }; }
+        catch {
+          almacenFalla = true; falloGuardado = { clave: CLAVE_ENTREGAS, motivo: "NoCoincide" };
+          try { avisarFalloGuardado(); } catch { /* sin aviso */ }
+          return { ok: false, motivo: "no se ha podido guardar el registro de la entrega" };
+        }
         try {
           if (localStorage.getItem(CLAVE_ENTREGAS) !== textoMapa) return { ok: false, motivo: "no se ha podido verificar el registro de la entrega" };
         } catch { return { ok: false, motivo: "no se ha podido verificar el registro de la entrega" }; }
@@ -8693,10 +8819,16 @@
               }
               const registroPrevio = draftId && Object.prototype.hasOwnProperty.call(entregas.mapa, draftId) ? entregas.mapa[draftId] : null;
               if (registroPrevio && registroPrevio.estado !== "pendiente") {
-                resultadoAjeno = registroPrevio;
                 sesionObsoleta = true;
-                limpiarSesionRepaso(draftId);
-                pintarSesionNoVigente("Este examen ya se entregó en otra pestaña. No se han vuelto a registrar respuestas.");
+                if (registroPrevio.estado === "descartada") {
+                  resultadoAjeno = null;
+                  retirarBorradorObsoleto(draftId);
+                  pintarSesionNoVigente("Este examen se descartó en otra pestaña. No se han registrado respuestas.", true);
+                } else {
+                  resultadoAjeno = registroPrevio;
+                  limpiarSesionRepaso(draftId);
+                  pintarSesionNoVigente("Este examen ya se entregó en otra pestaña. No se han vuelto a registrar respuestas.");
+                }
                 return { accion: "fin" };
               }
               const epocaActual = leerEpocaRepaso();
@@ -9055,6 +9187,7 @@
             // resuelve antes de retirar el examen; si no los tiene se cierra de forma verificable.
             // Con lectura incierta se aplaza el reinicio sin retirar el borrador.
             const idPendiente = actual.id || viejo || "";
+            let cerradaSinEfectos = false;
             if (idPendiente) {
               const analisis = analizarConReintento(idPendiente);
               if (!analisis.ok) { fallo = true; return false; }
@@ -9069,10 +9202,14 @@
               }
               if (analisis.estado === "sin-efectos") {
                 if (!cerrarEntregaSinEfectos(idPendiente)) { fallo = true; return false; }
+                cerradaSinEfectos = true;
               }
             }
             const retirado = limpiarSesionRepaso(viejo);
-            if (!retirado) fallo = true;
+            if (!retirado) {
+              if (cerradaSinEfectos) reabrirEntregaSinEfectos(idPendiente);
+              fallo = true;
+            }
             return retirado;
           });
         } catch { fallo = true; }
@@ -9173,6 +9310,11 @@
               pintar();
               return;
             }
+            if (ap.estado === "descartada") {
+              sesionObsoleta = true;
+              pintarSesionNoVigente("Este examen se descartó en otra pestaña. No se han registrado respuestas nuevas.", true);
+              return;
+            }
           }
           avisoContinuada = false;
           $("#sesion-continuada")?.remove();
@@ -9210,10 +9352,15 @@
         if (modo2 === "interactiva" && (rt.acertada || rt.agotados)) return;
         const siguiente = modo2 === "interactiva" ? estadoReintentos(rt, acerto ? "acierto" : "fallo", pref.intentosMax) : null;
         const nuevo = modo2 === "interactiva" ? { ...siguiente, ultima: elegida } : { intentos: 1, pistasPedidas: 0, acertada: acerto, max: null, disponibles: 0, agotados: false, bloqueada: acerto, ultima: elegida };
-        if (modo2 === "interactiva") reintentos.set(clave, nuevo);
         // Cada eleccion real queda en el historial, tambien los fallos intermedios de interactiva.
         const intentoA = apuntarIntento(clave, { elegida, correcta: acerto, seguro: null, segundos });
-        const respuesta = { elegida, correcta: acerto, seguro: null, segundos, intentoId: intentoA && intentoA.id, programada: false };
+        if (!intentoA) {
+          errorBloqueoRepaso = "No se ha podido guardar el intento de forma segura: falta espacio o no se puede acreditar el historial. Inténtalo de nuevo.";
+          pintar();
+          return;
+        }
+        if (modo2 === "interactiva") reintentos.set(clave, nuevo);
+        const respuesta = { elegida, correcta: acerto, seguro: null, segundos, intentoId: intentoA.id, programada: false };
         respuestas[clave] = respuesta;
         if (acerto) aciertosSesion++;
         // Fallo en interactiva con intentos disponibles: se marca la elegida como incorrecta y
@@ -11039,7 +11186,8 @@ async function render() {
     // no el 1 que el motor usa para marcar «respondida».
     const siguiente = { ...siguienteBase, textos: { ...((estado && estado.textos) || {}), [claveP]: texto } };
     if (!diferido) {
-      apuntarIntento(claveP, { elegida: texto, correcta: acerto, estado: res.estado, revision: "", ayuda: 0, confianza: null, justificacion: "", segundos: 0 });
+      const apuntado = apuntarIntento(claveP, { elegida: texto, correcta: acerto, estado: res.estado, revision: "", ayuda: 0, confianza: null, justificacion: "", segundos: 0 });
+      if (!apuntado) { campo.setAttribute("aria-invalid", "true"); campo.focus(); return; }
       programar(claveP, acerto, null);
     }
     escribirSesion({ ...borrador, sesion: siguiente });
@@ -14805,17 +14953,19 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
       const estado = borrador.sesion;
       if (!estado || estado.entregada) return;
       let agenda = estado.agenda;
+      let falloEntrega = false;
       for (const clave of Sesion.pendientesDeEntregar(estado)) {
         const respuesta = estado.respuestas[clave];
         if (!respuesta || typeof respuesta.elegida !== "number") continue;
         const elegida = estado.textos?.[clave] ?? respuesta.elegida;
-        apuntarIntento(clave, { elegida, correcta: respuesta.correcta === true, seguro: null, segundos: 0 });
+        if (!apuntarIntento(clave, { elegida, correcta: respuesta.correcta === true, seguro: null, segundos: 0 })) { falloEntrega = true; break; }
         programar(clave, respuesta.correcta === true, null);
         const item = estado.items.find(it => it.clave === clave);
         const q = item ? contenidoDe(item.concepto)?.quizzes?.[item.indice] : null;
         if (item) agenda = cerrarActividadDeAgenda(agenda, item.concepto, item.indice, respuesta.elegida,
           Array.isArray(q?.o) ? q.o.length : undefined);
       }
+      if (falloEntrega) { try { alert("No se ha podido guardar la entrega de forma segura. Inténtalo de nuevo."); } catch (e) { /* sin alert */ } return; }
       escribirSesion({ ...borrador, sesion: { ...Sesion.marcarEntregadas(estado), agenda, entregada: true, terminada: true } });
       render();
     }));
@@ -14891,7 +15041,10 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
           const acerto = n === correcta;
           // Las DOS piezas del camino compartido, las mismas que usan ficha y repaso:
           // el historial del intento y la programacion del repaso.
-          apuntarIntento(claveP, { elegida: n, correcta: acerto, seguro: null, segundos: 0 });
+          if (!apuntarIntento(claveP, { elegida: n, correcta: acerto, seguro: null, segundos: 0 })) {
+            try { alert("No se ha podido guardar el intento de forma segura. Inténtalo de nuevo."); } catch (e) { /* sin alert */ }
+            return;
+          }
           programar(claveP, acerto, null);
         }
       }
@@ -15089,6 +15242,7 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
       // El descarte se vincula al examen que esta vista muestra, no a cualquier borrador posterior.
       const enVistaRepaso = !!document.querySelector("#zona-repaso");
       let guardada = null;
+      let guardadaCompartida = false;
       if (enVistaRepaso) {
         const idVisible = idRepasoVisible;
         let lecturaCompartida = leerBorradorCompartidoSeguro();
@@ -15098,91 +15252,131 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
           return;
         }
         const compartido = lecturaCompartida.valor;
-        if (compartido && (compartido.id === idVisible || (idVisible && !compartido.id) || (!idVisible && !compartido.id))) guardada = compartido;
-        else if (idVisible) {
-          try {
-            const propia = JSON.parse(sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil));
-            if (propia && propia.id === idVisible) guardada = propia;
-          } catch { /* sin copia propia */ }
+        if (compartido && (compartido.id === idVisible || !compartido.id)) {
+          guardada = compartido;
+          guardadaCompartida = true;
+        } else if (idVisible) {
+          const lecturaPrivada = leerSesionPrivadaSegura();
+          if (!lecturaPrivada.ok) {
+            try { if (typeof alert === "function") alert("No se ha podido comprobar la copia privada de la sesión. No se ha cambiado el modo."); } catch { /* sin alert */ }
+            return;
+          }
+          if (lecturaPrivada.valor && lecturaPrivada.valor.id === idVisible) guardada = lecturaPrivada.valor;
         }
       } else {
         guardada = leerSesion();
       }
+      const firmaDe = (obj) => {
+        const r = obj && obj.respuestas && typeof obj.respuestas === "object" && !Array.isArray(obj.respuestas) ? obj.respuestas : {};
+        return Object.keys(r).filter((k) => elegidaEnBorrador(r[k])).sort().map((k) => k + "=" + r[k].elegida).join("|");
+      };
+      const contarDe = (obj) => {
+        const r = obj && obj.respuestas && typeof obj.respuestas === "object" && !Array.isArray(obj.respuestas) ? obj.respuestas : {};
+        return Object.keys(r).filter((k) => elegidaEnBorrador(r[k])).length;
+      };
       const esBorradorDiferido = guardada && typeof guardada === "object" && (guardada.modo === "diferida" || modoDe(pref) === "diferida");
       const mapaRespuestas = guardada && guardada.respuestas && typeof guardada.respuestas === "object" && !Array.isArray(guardada.respuestas) ? guardada.respuestas : {};
       const aMedias = guardada && typeof guardada === "object"
-        ? (esBorradorDiferido
-          ? Object.keys(mapaRespuestas).filter((k) => elegidaEnBorrador(mapaRespuestas[k])).length
-          : respuestasDe(mapaRespuestas))
+        ? (esBorradorDiferido ? contarDe(guardada) : respuestasDe(mapaRespuestas))
         : 0;
-      if (nuevo !== modoDe(pref) && aMedias > 0
+      const modoActual = modoDe(pref);
+      if (nuevo !== modoActual && aMedias > 0
         && !confirm(`Tienes ${aMedias} ${aMedias === 1 ? "respuesta" : "respuestas"} sin entregar en el modo diferido. Al cambiar de modo se descartan. ¿Cambiar igualmente?`)) return;
-      if (nuevo !== modoDe(pref)) {
+      if (nuevo !== modoActual) {
         const idDescartar = guardada && typeof guardada === "object" && typeof guardada.id === "string" ? guardada.id : "";
         let descarteOk = true;
         let falloDescarte = false;
         if (guardada && typeof guardada === "object") {
-          try {
-            descarteOk = await conBloqueoSesion(() => {
-              const lectura = leerBorradorCompartidoSeguro();
-              if (!lectura.ok) { falloDescarte = true; return false; }
-              const actual = lectura.valor;
-              if (!actual) {
+          let firmaAceptada = firmaDe(guardada);
+          let resuelto = false;
+          for (let vuelta = 0; vuelta < 5 && !resuelto; vuelta++) {
+            let resultado = { accion: "error" };
+            try {
+              resultado = await conBloqueoSesion(() => {
+                const lectura = leerBorradorCompartidoSeguro();
+                if (!lectura.ok) return { accion: "error" };
+                const actual = lectura.valor;
+                if (!actual) {
+                  const idLocal = idDescartar || idRepasoVisible || "";
+                  if (idLocal) {
+                    const marcaOk = recordarDescartada(idLocal);
+                    if (!marcaOk) return { accion: "error" };
+                    try {
+                      const bruto = sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil);
+                      const propia = bruto ? JSON.parse(bruto) : null;
+                      if (!idLocal || !propia || !propia.id || propia.id === idLocal) sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil);
+                    } catch { try { sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil); } catch { /* sin almacén */ } }
+                    return { accion: "ok" };
+                  }
+                  return { accion: "error" };
+                }
+                const idActual = typeof actual.id === "string" ? actual.id : "";
                 const idLocal = idDescartar || idRepasoVisible || "";
-                if (idLocal) {
-                  const marcaOk = recordarDescartada(idLocal);
-                  // Si no se pudo confirmar el descarte, la única copia privada se conserva.
-                  if (!marcaOk) return false;
+                if (idActual && idLocal && idActual !== idLocal) {
+                  // Vista atrasada: su examen ya no es el compartido; solo se limpia su copia privada.
                   try {
                     const bruto = sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil);
                     const propia = bruto ? JSON.parse(bruto) : null;
-                    if (!idLocal || !propia || !propia.id || propia.id === idLocal) sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil);
+                    if (!propia || !propia.id || propia.id === idLocal) sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil);
                   } catch { try { sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil); } catch { /* sin almacén */ } }
-                  return true;
+                  return { accion: "ok" };
                 }
-                return false;
-              }
-              const idActual = typeof actual.id === "string" ? actual.id : "";
-              const idLocal = idDescartar || idRepasoVisible || "";
-              if (idActual && idLocal && idActual !== idLocal) {
-                // Esta vista quedó atrasada: su examen ya no es el compartido. Solo se limpia su
-                // copia privada; no se descarta ni se toca el examen nuevo de otra pestaña.
-                try {
-                  const bruto = sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil);
-                  const propia = bruto ? JSON.parse(bruto) : null;
-                  if (!propia || !propia.id || propia.id === idLocal) sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil);
-                } catch { try { sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil); } catch { /* sin almacén */ } }
-                return true;
-              }
-              const coincide = idActual ? (!idLocal || idActual === idLocal) : true;
-              if (!coincide) { falloDescarte = true; return false; }
-              if (idActual) {
-                const analisis = analizarConReintento(idActual);
-                if (!analisis.ok) { falloDescarte = true; return false; }
-                if (analisis.estado === "con-efectos") {
-                  const lec = leerEntregasSeguro();
-                  if (!lec.ok || !lec.mapa[idActual]) { falloDescarte = true; return false; }
-                  const res = aplicarEntregaIdempotente(idActual, lec.mapa[idActual], lec.mapa);
-                  if (!res.ok) { falloDescarte = true; return false; }
-                } else if (analisis.estado === "sin-efectos") {
-                  if (!cerrarEntregaSinEfectos(idActual)) { falloDescarte = true; return false; }
+                const coincide = idActual ? (!idLocal || idActual === idLocal) : true;
+                if (!coincide) return { accion: "error" };
+                if (aMedias > 0 && guardadaCompartida) {
+                  const firmaActual = firmaDe(actual);
+                  if (firmaActual !== firmaAceptada) {
+                    return { accion: "reconfirmar", firma: firmaActual, aMedias: contarDe(actual) };
+                  }
                 }
-              }
-              const retirado = limpiarSesionRepaso(idActual || idLocal || undefined);
-              if (!retirado) { falloDescarte = true; return false; }
-              return true;
-            });
-          } catch { falloDescarte = true; descarteOk = false; }
+                let cerradaSinEfectos = false;
+                if (idActual) {
+                  const analisis = analizarConReintento(idActual);
+                  if (!analisis.ok) return { accion: "error" };
+                  if (analisis.estado === "con-efectos") {
+                    const lec = leerEntregasSeguro();
+                    if (!lec.ok || !lec.mapa[idActual]) return { accion: "error" };
+                    const res = aplicarEntregaIdempotente(idActual, lec.mapa[idActual], lec.mapa);
+                    if (!res.ok) return { accion: "error" };
+                  } else if (analisis.estado === "sin-efectos") {
+                    if (!cerrarEntregaSinEfectos(idActual)) return { accion: "error" };
+                    cerradaSinEfectos = true;
+                  }
+                }
+                const retirado = limpiarSesionRepaso(idActual || idLocal || undefined);
+                if (!retirado) {
+                  if (cerradaSinEfectos && idActual) reabrirEntregaSinEfectos(idActual);
+                  return { accion: "error" };
+                }
+                return { accion: "ok" };
+              });
+            } catch { resultado = { accion: "error" }; }
+            if (resultado.accion === "reconfirmar") {
+              const n = resultado.aMedias;
+              const msg = `Tienes ahora ${n} ${n === 1 ? "respuesta" : "respuestas"} sin entregar en el modo diferido. Al cambiar de modo se descartan. ¿Cambiar igualmente?`;
+              if (!confirm(msg)) return;
+              firmaAceptada = resultado.firma;
+              continue;
+            }
+            if (resultado.accion === "ok") { resuelto = true; break; }
+            falloDescarte = true;
+            descarteOk = false;
+            break;
+          }
+          if (!resuelto) descarteOk = false;
         } else if (!enVistaRepaso) {
           try { borrarSesion(); } catch { /* sin almacén */ }
         } else {
           const idPriv = idRepasoVisible || "";
-          if (idPriv) recordarDescartada(idPriv);
-          try {
-            const bruto = sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil);
-            const propia = bruto ? JSON.parse(bruto) : null;
-            if (!idPriv || !propia || !propia.id || propia.id === idPriv) sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil);
-          } catch { try { sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil); } catch { /* sin almacén */ } }
+          const marcaOk = idPriv ? recordarDescartada(idPriv) : true;
+          if (!marcaOk) falloDescarte = true;
+          else {
+            try {
+              const bruto = sessionStorage.getItem("aprender.v1.sesion" + sufijoPerfil);
+              const propia = bruto ? JSON.parse(bruto) : null;
+              if (!idPriv || !propia || !propia.id || propia.id === idPriv) sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil);
+            } catch { try { sessionStorage.removeItem("aprender.v1.sesion" + sufijoPerfil); } catch { /* sin almacén */ } }
+          }
         }
         if (!descarteOk || falloDescarte) {
           try { if (typeof alert === "function") alert("No se ha podido descartar la sesión de forma segura. No se ha cambiado el modo."); } catch { /* sin alert */ }

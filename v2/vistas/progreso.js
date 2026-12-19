@@ -307,6 +307,9 @@
   function validarCopia(datos) {
     if (!esObjeto(datos)) return { ok: false, mensaje: "El archivo no tiene el formato de copia de Data School." };
     if (datos.version !== 1) return { ok: false, mensaje: "La copia no corresponde a la versión 1 de Data School." };
+    if (datos.entregaPendiente === true) {
+      return { ok: false, mensaje: "Este rescate incluye una entrega de Repaso pendiente a medias y no se puede restaurar como copia completa. Termina la entrega en Repaso y vuelve a exportar." };
+    }
     if (!esObjeto(datos.claves)) return { ok: false, mensaje: "La copia no contiene claves de progreso." };
     var nombres = Object.keys(datos.claves);
     if (!nombres.length) return { ok: false, mensaje: "La copia está vacía." };

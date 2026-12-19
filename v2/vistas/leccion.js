@@ -139,9 +139,45 @@
     return d.getFullYear() + "-" + dosDigitos(d.getMonth() + 1) + "-" + dosDigitos(d.getDate());
   }
 
-  function programarRepaso(claveIntento, correcta) {
-    var srs = leer("aprender.v1.srs", {});
-    var t = srs[claveIntento] && typeof srs[claveIntento] === "object" ? srs[claveIntento] : { ef: 2.5, iv: 0, reps: 0, aciertos: 0, fallos: 0 };
+  function leerRawSeguro(base) {
+    for (var intento = 0; intento < 2; intento++) {
+      try {
+        var raw = localStorage.getItem(clave(base));
+        if (raw === null || raw === undefined || raw === "") return { ok: true, raw: null, valor: null };
+        try { return { ok: true, raw: raw, valor: JSON.parse(raw) }; }
+        catch (e) { return { ok: false, raw: null, valor: null }; }
+      } catch (e) { /* reintentar la lectura */ }
+    }
+    return { ok: false, raw: null, valor: null };
+  }
+
+  function mapaDe(valor) {
+    return valor && typeof valor === "object" && !Array.isArray(valor) ? valor : {};
+  }
+
+  function escribirMapaControlado(base, mapa) {
+    var k = clave(base);
+    var texto = JSON.stringify(mapa);
+    try { localStorage.setItem(k, texto); } catch (e) { return { ok: false, escrito: false }; }
+    for (var intento = 0; intento < 2; intento++) {
+      try { if (localStorage.getItem(k) === texto) return { ok: true, escrito: true }; } catch (e) { /* reintentar */ }
+    }
+    return { ok: false, escrito: true };
+  }
+
+  function restaurarRaw(base, raw) {
+    var k = clave(base);
+    try {
+      if (raw === null) localStorage.removeItem(k);
+      else localStorage.setItem(k, raw);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function programarSobreMapa(srs, claveIntento, correcta) {
+    var base = srs[claveIntento] && typeof srs[claveIntento] === "object" && !Array.isArray(srs[claveIntento]) ? srs[claveIntento] : { ef: 2.5, iv: 0, reps: 0, aciertos: 0, fallos: 0 };
+    var t = {};
+    Object.keys(base).forEach(function (k) { t[k] = base[k]; });
     var calidad = correcta ? 4 : 1;
     var ef0 = Number.isFinite(Number(t.ef)) ? Number(t.ef) : 2.5;
     var reps = Number.isFinite(Number(t.reps)) && Number(t.reps) > 0 ? Math.floor(Number(t.reps)) : 0;
@@ -169,7 +205,7 @@
       }
     }
     srs[claveIntento] = t;
-    escribir("aprender.v1.srs", srs);
+    return t;
   }
 
   function nuevoIdIntento() {
@@ -180,9 +216,14 @@
   }
 
   function registrarIntento(id, indice, elegida, correcta) {
-    var intentos = leer("aprender.v1.intentos", {});
+    var lecIntentos = leerRawSeguro("aprender.v1.intentos");
+    var lecSrs = leerRawSeguro("aprender.v1.srs");
+    var lecEntregas = leerRawSeguro("aprender.v1.repaso.entregas");
+    if (!lecIntentos.ok || !lecSrs.ok || !lecEntregas.ok) return false;
+    var intentos = mapaDe(lecIntentos.valor);
+    var srs = mapaDe(lecSrs.valor);
     var claveIntento = id + "#" + indice;
-    var lista = Array.isArray(intentos[claveIntento]) ? intentos[claveIntento] : [];
+    var lista = Array.isArray(intentos[claveIntento]) ? intentos[claveIntento].slice() : [];
     lista.push({
       id: nuevoIdIntento(),
       fecha: hoyISO(),
@@ -196,46 +237,57 @@
       justificacion: "",
       estado: null
     });
-    // Si el recorte de cinco expulsa un intento de una entrega diferida, primero se asegura su
-    // prueba en el propio registro pendiente (actualizar un bit no cambia la longitud) y solo
-    // después se escribe el historial recortado. Si no se puede acreditar, se aplaza.
     var recortados = lista.length > 5 ? lista.slice(0, lista.length - 5) : [];
     var pruebas = recortados.filter(function (it) { return it && typeof it.id === "string" && it.id.indexOf("e:") === 0; });
     if (pruebas.length) {
-      var claveEntregas = clave("aprender.v1.repaso.entregas");
-      var entregas = null;
-      try { entregas = JSON.parse(localStorage.getItem(claveEntregas) || "{}"); } catch (e) { entregas = null; }
-      if (!entregas || typeof entregas !== "object" || Array.isArray(entregas)) return false;
+      var entregas = mapaDe(lecEntregas.valor);
       var cambioBits = false;
-      for (var p = 0; p < pruebas.length; p++) {
-        var idPrueba = pruebas[p].id;
-        var encontrada = false;
-        Object.keys(entregas).forEach(function (idReg) {
-          var reg = entregas[idReg];
-          if (!reg || reg.estado !== "pendiente" || !Array.isArray(reg.detalle)) return;
-          for (var idx = 0; idx < reg.detalle.length; idx++) {
-            var item = reg.detalle[idx];
-            if (!Array.isArray(item)) continue;
-            if ("e:" + idReg + ":" + item[0] === idPrueba) {
-              encontrada = true;
-              var longitud = reg.detalle.length * 2 + 1;
-              var bits = typeof reg.a === "string" && reg.a.length === longitud ? reg.a.split("") : new Array(longitud).fill("0");
-              if (bits[2 * idx] !== "1") { bits[2 * idx] = "1"; reg.a = bits.join(""); cambioBits = true; }
-            }
-          }
-        });
-        if (!encontrada) {
-          // La entrega ya no está pendiente (completa o descartada) o el intento no es suyo.
-          continue;
+      pruebas.forEach(function (prueba) {
+        var resto = prueba.id.slice(2);
+        var sep = resto.lastIndexOf(":");
+        if (sep <= 0) return;
+        var idReg = resto.slice(0, sep);
+        var claveP = resto.slice(sep + 1);
+        var reg = entregas[idReg];
+        if (!reg || reg.estado !== "pendiente" || !Array.isArray(reg.detalle)) return;
+        var idx = -1;
+        for (var k = 0; k < reg.detalle.length; k++) {
+          var item = reg.detalle[k];
+          if (Array.isArray(item) && item[0] === claveP) { idx = k; break; }
         }
-      }
+        if (idx < 0) return;
+        var longitud = reg.detalle.length * 2 + 1;
+        var bits = typeof reg.a === "string" && reg.a.length === longitud ? reg.a.split("") : new Array(longitud).fill("0");
+        if (bits[2 * idx] !== "1") {
+          bits[2 * idx] = "1";
+          var copia = {};
+          Object.keys(reg).forEach(function (kk) { copia[kk] = reg[kk]; });
+          copia.a = bits.join("");
+          entregas[idReg] = copia;
+          cambioBits = true;
+        }
+      });
       if (cambioBits) {
-        try { localStorage.setItem(claveEntregas, JSON.stringify(entregas)); }
-        catch (e) { return false; }
+        var escrituraPrueba = escribirMapaControlado("aprender.v1.repaso.entregas", entregas);
+        if (!escrituraPrueba.ok) {
+          if (escrituraPrueba.escrito) restaurarRaw("aprender.v1.repaso.entregas", lecEntregas.raw);
+          return false;
+        }
       }
     }
     intentos[claveIntento] = lista.slice(-5);
-    escribir("aprender.v1.intentos", intentos);
+    programarSobreMapa(srs, claveIntento, !!correcta);
+    var resIntentos = escribirMapaControlado("aprender.v1.intentos", intentos);
+    if (!resIntentos.ok) {
+      if (resIntentos.escrito) restaurarRaw("aprender.v1.intentos", lecIntentos.raw);
+      return false;
+    }
+    var resSrs = escribirMapaControlado("aprender.v1.srs", srs);
+    if (!resSrs.ok) {
+      if (resSrs.escrito) restaurarRaw("aprender.v1.srs", lecSrs.raw);
+      restaurarRaw("aprender.v1.intentos", lecIntentos.raw);
+      return false;
+    }
     if (pruebas.length) {
       try {
         var aplicados = leer("aprender.v1.repaso.intentos.aplicados", {});
@@ -246,7 +298,6 @@
         escribir("aprender.v1.repaso.intentos.aplicados", aplicados);
       } catch (e) { /* la prueba ya quedó en el registro pendiente */ }
     }
-    programarRepaso(claveIntento, !!correcta);
     notificarAprendizaje();
     return true;
   }
@@ -284,14 +335,7 @@
           if (quiz.getAttribute("data-respondida") === "1") return;
           var elegida = Number(boton.getAttribute("data-opcion"));
           var correcta = elegida === Number(pregunta.a);
-          Array.prototype.forEach.call(opciones, function (b) {
-            var n = Number(b.getAttribute("data-opcion"));
-            b.classList.toggle("correcta", n === Number(pregunta.a));
-            b.classList.toggle("incorrecta", n === elegida && !correcta);
-            b.disabled = true;
-          });
           var explicacion = quiz.querySelector(".quiz-explicacion");
-          if (explicacion) explicacion.hidden = false;
           var veredicto = quiz.querySelector(".quiz-veredicto");
           if (!veredicto) {
             veredicto = document.createElement("p");
@@ -303,12 +347,21 @@
           }
           var registrado = registrarIntento(id, indice, elegida, correcta);
           if (registrado === false) {
-            veredicto.textContent = "No se ha podido guardar el intento: falta espacio para asegurar una entrega pendiente. Inténtalo de nuevo cuando haya sitio.";
+            veredicto.textContent = "No se ha podido guardar el intento completo. No se ha dado la pregunta por respondida; inténtalo de nuevo.";
             veredicto.setAttribute("role", "alert");
-          } else {
-            veredicto.textContent = correcta ? "Respuesta correcta." : "Respuesta incorrecta. Revisa la explicación.";
-            quiz.setAttribute("data-respondida", "1");
+            try { veredicto.focus({ preventScroll: false }); } catch (e) { veredicto.focus(); }
+            return;
           }
+          Array.prototype.forEach.call(opciones, function (b) {
+            var n = Number(b.getAttribute("data-opcion"));
+            b.classList.toggle("correcta", n === Number(pregunta.a));
+            b.classList.toggle("incorrecta", n === elegida && !correcta);
+            b.disabled = true;
+          });
+          if (explicacion) explicacion.hidden = false;
+          veredicto.textContent = correcta ? "Respuesta correcta." : "Respuesta incorrecta. Revisa la explicación.";
+          veredicto.setAttribute("role", "status");
+          quiz.setAttribute("data-respondida", "1");
           try { veredicto.focus({ preventScroll: false }); } catch (e) { veredicto.focus(); }
         });
       });
