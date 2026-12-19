@@ -330,6 +330,16 @@
     } catch (e) {
       return { ok: false, mensaje: "No se pudo leer el estado actual; no se ha modificado nada." };
     }
+    if (window.DataSchoolUI && typeof window.DataSchoolUI.prepararImportacion === "function") {
+      var prep;
+      try { prep = window.DataSchoolUI.prepararImportacion(); } catch (e) { prep = { ok: false, mensaje: "No se ha podido comprobar el estado de Repaso; no se ha modificado nada." }; }
+      if (!prep || !prep.ok) return { ok: false, mensaje: (prep && prep.mensaje) || "No se ha podido preparar la importación; no se ha modificado nada." };
+      try {
+        Object.keys(activas).forEach(function (k) { previos[k] = localStorage.getItem(k); });
+      } catch (e) {
+        return { ok: false, mensaje: "No se pudo leer el estado actual; no se ha modificado nada." };
+      }
+    }
     var alteradas = [];
     try {
       Object.keys(activas).forEach(function (k) {
