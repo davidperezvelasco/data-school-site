@@ -164,7 +164,21 @@
     try {
       Object.keys(activas).forEach(function (k) {
         var v = localStorage.getItem(k);
-        if (v !== null) { datos.claves[k] = v; n++; }
+        if (v !== null) {
+          if (k.indexOf("aprender.v1.intentos") === 0) {
+            try {
+              var mapa = JSON.parse(v);
+              if (mapa && typeof mapa === "object" && !Array.isArray(mapa)) {
+                Object.keys(mapa).forEach(function (kk) {
+                  if (Array.isArray(mapa[kk]) && mapa[kk].length === 0) delete mapa[kk];
+                });
+                v = JSON.stringify(mapa);
+                if (mapa && Object.keys(mapa).length === 0) { n++; return; }
+              }
+            } catch (e) { /* se valida al importar */ }
+          }
+          datos.claves[k] = v; n++;
+        }
       });
       if (!n) return { ok: false, mensaje: "No hay datos de estudio que exportar todavía." };
       var blob = new Blob([JSON.stringify(datos, null, 2)], { type: "application/json" });
@@ -360,12 +374,12 @@
           alteradas.push(k);
         }
       });
-      Object.keys(objetivo).forEach(function (k) {
-        localStorage.setItem(k, objetivo[k]);
-        alteradas.push(k);
-      });
       internas.forEach(function (k) {
         localStorage.removeItem(k);
+        alteradas.push(k);
+      });
+      Object.keys(objetivo).forEach(function (k) {
+        localStorage.setItem(k, objetivo[k]);
         alteradas.push(k);
       });
       Object.keys(activas).forEach(function (k) {

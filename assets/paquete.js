@@ -11152,13 +11152,16 @@ window.SALIDAS_PAQUETES = {
     }
   };
   const retirarVistaActiva = () => {
-    try {
-      const lectura = leerVistasActivas();
-      if (!lectura.ok) return;
-      const vistas = { ...lectura.mapa };
-      delete vistas[VISTA_ACTUAL];
-      localStorage.setItem(CLAVE_VISTAS, JSON.stringify(vistas));
-    } catch { /* sin almacén */ }
+    for (let intento = 0; intento < 3; intento++) {
+      try {
+        const lectura = leerVistasActivas();
+        if (!lectura.ok) continue;
+        const vistas = { ...lectura.mapa };
+        delete vistas[VISTA_ACTUAL];
+        localStorage.setItem(CLAVE_VISTAS, JSON.stringify(vistas));
+        return;
+      } catch { /* reintentar */ }
+    }
   };
   const vistaEstaActiva = (vista) => {
     if (!vista) return false;
@@ -11328,9 +11331,11 @@ window.SALIDAS_PAQUETES = {
       if (!lecD.ok) return false;
       let cambio = false;
       const fusion = { ...lecD.mapa };
+      const forzar = lecOp.mapa.__forzarDias && typeof lecOp.mapa.__forzarDias === "object" ? lecOp.mapa.__forzarDias : {};
       for (const [fecha, valor] of Object.entries(opDias)) {
         const n = Number(valor) || 0;
-        if (n > (Number(fusion[fecha]) || 0)) { fusion[fecha] = n; cambio = true; }
+        const actualF = Number(fusion[fecha]) || 0;
+        if (forzar[fecha] ? n !== actualF : n > actualF) { fusion[fecha] = n; cambio = true; }
       }
       if (cambio) {
         const res = escribirMapaEstudioControlado(CLAVES.dias, fusion);
@@ -11343,10 +11348,12 @@ window.SALIDAS_PAQUETES = {
   const diasConOperaciones = (mapaDias, mapaOps) => {
     const fusion = { ...(mapaDias || {}) };
     const opDias = mapaOps && mapaOps.__dias;
+    const forzar = mapaOps && mapaOps.__forzarDias && typeof mapaOps.__forzarDias === "object" ? mapaOps.__forzarDias : {};
     if (opDias && typeof opDias === "object" && !Array.isArray(opDias)) {
       for (const [fecha, valor] of Object.entries(opDias)) {
         const n = Number(valor) || 0;
-        if (n > (Number(fusion[fecha]) || 0)) fusion[fecha] = n;
+        const actualF = Number(fusion[fecha]) || 0;
+        if (forzar[fecha] ? n !== actualF : n > actualF) fusion[fecha] = n;
       }
     }
     return fusion;
@@ -14465,7 +14472,19 @@ window.SALIDAS_PAQUETES = {
     }
     const previo = mapa[id];
     if (!previo) return { ok: false, motivo: "no se encuentra el registro pendiente" };
-    mapa[id] = { respondidas: previo.respondidas, aciertos: previo.aciertos, total: previo.total, momento: previo.momento, estado: "completa", ...(previo.reservas && typeof previo.reservas === "object" ? { reservas: previo.reservas } : {}) };
+    let reservasCompletas = null;
+    if (previo.reservas && typeof previo.reservas === "object") {
+      const lecOpsR = leerMapaEstudioSeguro(CLAVE_OPERACIONES);
+      if (lecOpsR.ok) {
+        reservasCompletas = {};
+        for (const rid of Object.keys(previo.reservas)) {
+          const mark = lecOpsR.mapa["a:" + rid];
+          if (mark && mark.reservada) reservasCompletas[rid] = true;
+        }
+        if (!Object.keys(reservasCompletas).length) reservasCompletas = null;
+      } else reservasCompletas = previo.reservas;
+    }
+    mapa[id] = { respondidas: previo.respondidas, aciertos: previo.aciertos, total: previo.total, momento: previo.momento, estado: "completa", ...(reservasCompletas ? { reservas: reservasCompletas } : {}) };
     try { localStorage.setItem(CLAVE_ENTREGAS, JSON.stringify(mapa)); }
     catch { return { ok: false, motivo: "no se ha podido confirmar la entrega" }; }
     try {
@@ -14510,7 +14529,8 @@ window.SALIDAS_PAQUETES = {
     if (!lecOp.ok) return false;
     const ops = { ...lecOp.mapa };
     const fecha = typeof it.diasFecha === "string" && it.diasFecha ? it.diasFecha : (typeof it.fecha === "string" && it.fecha ? it.fecha : hoyISO());
-    const lecE = leerEntregasSeguro();
+    let lecE = leerEntregasSeguro();
+    for (let intento = 0; !lecE.ok && intento < 2; intento++) lecE = leerEntregasSeguro();
     if (!lecE.ok) return false;
     let pendiente = false, completa = false;
     for (const er of Object.values(lecE.mapa)) {
@@ -14520,13 +14540,14 @@ window.SALIDAS_PAQUETES = {
     }
     const reg = ops["a:" + id];
     const marcaReserva = !!(reg && reg.reservada);
-    const yaDeshecha = !!(ops["c:" + id] && !reg);
+    const devueltas = ops.__devueltas && typeof ops.__devueltas === "object" ? ops.__devueltas : {};
+    const yaDeshecha = !!(devueltas[id] || (ops["c:" + id] && !reg));
     if ((marcaReserva || (completa && !pendiente && !yaDeshecha)) && (completa && !pendiente)) {
       const lecD = leerMapaEstudioSeguro(CLAVES.dias);
       if (!lecD.ok) return false;
       const diasMap = { ...diasConOperaciones(lecD.mapa, ops) };
       if ((Number(diasMap[fecha]) || 0) > 0) diasMap[fecha] = (Number(diasMap[fecha]) || 0) - 1;
-      const nuevoOps = { ...ops, __dias: diasMap };
+      const nuevoOps = { ...ops, __dias: diasMap, __devueltas: { ...devueltas, [id]: true }, __forzarDias: { ...(ops.__forzarDias && typeof ops.__forzarDias === "object" ? ops.__forzarDias : {}), [fecha]: true } };
       delete nuevoOps["a:" + id];
       const ro = escribirMapaEstudioControlado(CLAVE_OPERACIONES, nuevoOps);
       if (!ro.ok) {
@@ -14541,8 +14562,15 @@ window.SALIDAS_PAQUETES = {
       }
       dias = diasMap;
     } else if (marcaReserva) {
-      const nuevoOps = { ...ops };
+      const nuevoOps = { ...ops, __devueltas: { ...devueltas, [id]: true } };
       delete nuevoOps["a:" + id];
+      const ro = escribirMapaEstudioControlado(CLAVE_OPERACIONES, nuevoOps);
+      if (!ro.ok) {
+        if (ro.escrito) restaurarRawEstudio(CLAVE_OPERACIONES, lecOp.raw);
+        return false;
+      }
+    } else if (completa && !pendiente && !yaDeshecha) {
+      const nuevoOps = { ...ops, __devueltas: { ...devueltas, [id]: true } };
       const ro = escribirMapaEstudioControlado(CLAVE_OPERACIONES, nuevoOps);
       if (!ro.ok) {
         if (ro.escrito) restaurarRawEstudio(CLAVE_OPERACIONES, lecOp.raw);
@@ -14597,12 +14625,24 @@ window.SALIDAS_PAQUETES = {
       const id = it && it.id;
       if (!id) return false;
       if (opsMapa["a:" + id]) {
-        if (opsMapa.__dias || !opsMapa["c:" + id]) return true;
+        const marcaA = opsMapa["a:" + id];
+        if (marcaA.reservada || opsMapa.__dias || !opsMapa["c:" + id]) return true;
         const lecDOld = leerMapaEstudioSeguro(CLAVES.dias);
         if (!lecDOld.ok) return false;
         const baseOld = diasConOperaciones(lecDOld.mapa, opsMapa);
         const hOld = typeof it.diasFecha === "string" && it.diasFecha ? it.diasFecha : (typeof it.fecha === "string" && it.fecha ? it.fecha : hoyISO());
-        const diasOld = { ...baseOld, [hOld]: (Number(baseOld[hOld]) || 0) + 1 };
+        const tieneBase = it.diasBase !== undefined && it.diasBase !== null && Number.isFinite(Number(it.diasBase));
+        const actualOld = Number(baseOld[hOld]) || 0;
+        const yaAplicado = tieneBase && actualOld > Number(it.diasBase);
+        if (yaAplicado) {
+          const opsOld = { ...opsMapa, __dias: baseOld };
+          const ro = escribirMapaEstudioControlado(CLAVE_OPERACIONES, opsOld);
+          if (!ro.ok) { if (ro.escrito) restaurarRawEstudio(CLAVE_OPERACIONES, opsRaw); return false; }
+          opsMapa = opsOld; opsRaw = JSON.stringify(opsOld);
+          return true;
+        }
+        if (!tieneBase) return false;
+        const diasOld = { ...baseOld, [hOld]: actualOld + 1 };
         const opsOld = { ...opsMapa, __dias: diasOld };
         const ro = escribirMapaEstudioControlado(CLAVE_OPERACIONES, opsOld);
         if (!ro.ok) { if (ro.escrito) restaurarRawEstudio(CLAVE_OPERACIONES, opsRaw); return false; }
@@ -14717,12 +14757,21 @@ window.SALIDAS_PAQUETES = {
   }
   function limpiarPendientesEstudioAbandonados() {
     try {
-      if (!leerVistasActivas().ok) return;
+      const lecV = leerVistasActivas();
+      if (!lecV.ok) return;
+      const vistas = lecV.mapa;
       const lecI = leerMapaEstudioSeguro(CLAVES.intentos);
       const lecS = leerMapaEstudioSeguro(CLAVES.srs);
       if (!lecI.ok || !lecS.ok) return;
       const mapa = { ...lecI.mapa };
       let cambio = false;
+      const vistaPermitePendiente = (vista) => {
+        if (!vista) return false;
+        if (!Object.prototype.hasOwnProperty.call(vistas, vista)) return false;
+        const reg = vistas[vista];
+        const r = reg && typeof reg === "object" && typeof reg.r === "string" ? reg.r : "";
+        return r.indexOf("#/repaso") === 0;
+      };
       for (const clave of Object.keys(mapa)) {
         const lista = Array.isArray(mapa[clave]) ? mapa[clave] : [];
         const card = lecS.mapa[clave];
@@ -14731,7 +14780,10 @@ window.SALIDAS_PAQUETES = {
           if (!it) continue;
           if (it.estado !== "pendiente-repaso" && it.estado !== "pendiente-rep") { filtrada.push(it); continue; }
           if (card && card.ultimoIntento === it.id) { filtrada.push(it); continue; }
-          if (it.vista === VISTA_ACTUAL || !vistaEstaActiva(it.vista)) {
+          const registrada = !!(it.vista && Object.prototype.hasOwnProperty.call(vistas, it.vista));
+          const reciente = !!(it.ts && (Date.now() - Number(it.ts)) < 10000);
+          const activa = vistaPermitePendiente(it.vista) || (!registrada && reciente);
+          if (it.vista === VISTA_ACTUAL || !activa) {
             if (!devolverReservaGlobal(clave, it)) { filtrada.push(it); continue; }
             continue;
           }
@@ -21157,7 +21209,7 @@ window.SALIDAS_PAQUETES = {
         const guardado = nuevoIntentoGuardado({ elegida, correcta: acerto, seguro: null, segundos });
         if (pedirSegAhora) guardado.estado = "pendiente-repaso";
         else if (programaAhora) guardado.estado = "pendiente-rep";
-        if (pedirSegAhora || programaAhora) { guardado.tab = TAB_ACTUAL; guardado.vista = VISTA_ACTUAL; }
+        if (pedirSegAhora || programaAhora) { guardado.tab = TAB_ACTUAL; guardado.vista = VISTA_ACTUAL; guardado.ts = Date.now(); }
         const lista = Array.isArray(intentosMap[clave]) ? intentosMap[clave].slice() : [];
         lista.push(guardado);
         const recortada = recortarIntentosEstudio(lista, guardado.id);
@@ -21429,7 +21481,7 @@ window.SALIDAS_PAQUETES = {
           if (resp && !resp.programada) {
             const res = completarProgramacionPendiente(clave, acerto, resp.seguro ?? null, resp.intentoId);
             if (!res) {
-              if (modo2 === "interactiva") reintentos.delete(clave);
+              if (modo === "interactiva") reintentos.delete(clave);
               delete respuestas[clave];
               errorBloqueoRepaso = "No se ha podido guardar la respuesta completa (intento, tarjeta y actividad). No se avanza; libera espacio o inténtalo de nuevo.";
               pintar();
