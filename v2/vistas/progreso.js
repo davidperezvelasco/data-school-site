@@ -331,10 +331,13 @@
       return { ok: false, mensaje: "El perfil activo cambió; vuelve a abrir Progreso para importar la copia en el perfil correcto." };
     }
     var activas = clavesActivas();
+    var sufijo = perfil() ? "." + perfil() : "";
+    var internas = ["aprender.v1.estudio.operaciones" + sufijo];
     var previos = {};
     var objetivo = validada.claves;
     try {
       Object.keys(activas).forEach(function (k) { previos[k] = localStorage.getItem(k); });
+      internas.forEach(function (k) { previos[k] = localStorage.getItem(k); });
     } catch (e) {
       return { ok: false, mensaje: "No se pudo leer el estado actual; no se ha modificado nada." };
     }
@@ -344,6 +347,7 @@
       if (!prep || !prep.ok) return { ok: false, mensaje: (prep && prep.mensaje) || "No se ha podido preparar la importación; no se ha modificado nada." };
       try {
         Object.keys(activas).forEach(function (k) { previos[k] = localStorage.getItem(k); });
+        internas.forEach(function (k) { previos[k] = localStorage.getItem(k); });
       } catch (e) {
         return { ok: false, mensaje: "No se pudo leer el estado actual; no se ha modificado nada." };
       }
@@ -358,6 +362,10 @@
       });
       Object.keys(objetivo).forEach(function (k) {
         localStorage.setItem(k, objetivo[k]);
+        alteradas.push(k);
+      });
+      internas.forEach(function (k) {
+        localStorage.removeItem(k);
         alteradas.push(k);
       });
       Object.keys(activas).forEach(function (k) {

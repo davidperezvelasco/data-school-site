@@ -147,13 +147,16 @@
     } catch { return { ok: false, mapa: {} }; }
   };
   const registrarVistaActiva = () => {
-    try {
-      const lectura = leerVistasActivas();
-      if (!lectura.ok) return;
-      const vistas = { ...lectura.mapa };
-      vistas[VISTA_ACTUAL] = { t: Date.now(), r: location.hash || "" };
-      localStorage.setItem(CLAVE_VISTAS, JSON.stringify(vistas));
-    } catch { /* sin almacén */ }
+    for (let intento = 0; intento < 3; intento++) {
+      try {
+        const lectura = leerVistasActivas();
+        if (!lectura.ok) continue;
+        const vistas = { ...lectura.mapa };
+        vistas[VISTA_ACTUAL] = { t: Date.now(), r: location.hash || "" };
+        localStorage.setItem(CLAVE_VISTAS, JSON.stringify(vistas));
+        return;
+      } catch { /* reintentar */ }
+    }
   };
   const retirarVistaActiva = () => {
     try {
@@ -171,9 +174,7 @@
     const vistas = lectura.mapa;
     if (!Object.prototype.hasOwnProperty.call(vistas, vista)) return false;
     const reg = vistas[vista];
-    const t = reg && typeof reg === "object" ? Number(reg.t || 0) : Number(reg || 0);
     const r = reg && typeof reg === "object" && typeof reg.r === "string" ? reg.r : "";
-    if (Date.now() - t >= 30000) return false;
     return r.indexOf("#/repaso") === 0;
   };
   registrarVistaActiva();
@@ -3383,6 +3384,15 @@
     const pruebaDiasDiario = regEfectos.dias === true;
     const tieneObjetivo = datos.diasObjetivo !== undefined && datos.diasObjetivo !== null && Number.isFinite(Number(datos.diasObjetivo));
     const objetivoDeclarado = tieneObjetivo ? Number(datos.diasObjetivo) : null;
+    let objetivoEfectivo = objetivoDeclarado;
+    if (tieneObjetivo && datos.reservas && typeof datos.reservas === "object") {
+      const lecOps = leerMapaEstudioSeguro(CLAVE_OPERACIONES);
+      if (!lecOps.ok) return { ok: false, motivo: "no se ha podido comprobar la actividad reservada" };
+      for (const rid of Object.keys(datos.reservas)) {
+        const mark = lecOps.mapa["a:" + rid];
+        if (!(mark && mark.reservada)) objetivoEfectivo = Math.max(0, objetivoEfectivo - 1);
+      }
+    }
     const baseDeclarada = Number(datos.diasBase) || 0;
     const marcarDiasObjetivo = (objetivo) => {
       bits[bitDias] = "1";
@@ -3418,11 +3428,11 @@
     if (tieneObjetivo) {
       if (pruebaDiasDiario) {
         if (!pruebaDiasBit) { bits[bitDias] = "1"; persistirBits(); }
-      } else if (actualHoy >= objetivoDeclarado) {
+      } else if (actualHoy >= objetivoEfectivo) {
         if (!pruebaDiasBit) { bits[bitDias] = "1"; persistirBits(); }
         marcarEfecto(id, "dias");
       } else {
-        const nuevoObjetivo = Math.max(actualHoy, objetivoDeclarado);
+        const nuevoObjetivo = Math.max(actualHoy, objetivoEfectivo);
         if (!marcarDiasObjetivo(nuevoObjetivo)) return { ok: false, motivo: "no se ha podido registrar la actividad pendiente" };
         if (!escribirDias(nuevoObjetivo)) return { ok: false, motivo: "no se ha podido guardar la actividad" };
         marcarEfecto(id, "dias");
@@ -3500,6 +3510,73 @@
     }
     return resueltas;
   }
+  function devolverReservaGlobal(clave, it) {
+    const id = it && it.id;
+    if (!id) return true;
+    const lecOp = leerMapaEstudioSeguro(CLAVE_OPERACIONES);
+    if (!lecOp.ok) return false;
+    const ops = { ...lecOp.mapa };
+    const fecha = typeof it.diasFecha === "string" && it.diasFecha ? it.diasFecha : (typeof it.fecha === "string" && it.fecha ? it.fecha : hoyISO());
+    const lecE = leerEntregasSeguro();
+    if (!lecE.ok) return false;
+    let pendiente = false, completa = false;
+    for (const er of Object.values(lecE.mapa)) {
+      if (er && er.reservas && er.reservas[id]) {
+        if (er.estado === "pendiente") pendiente = true; else completa = true;
+      }
+    }
+    const reg = ops["a:" + id];
+    const marcaReserva = !!(reg && reg.reservada);
+    const yaDeshecha = !!(ops["c:" + id] && !reg);
+    if ((marcaReserva || (completa && !pendiente && !yaDeshecha)) && (completa && !pendiente)) {
+      const lecD = leerMapaEstudioSeguro(CLAVES.dias);
+      if (!lecD.ok) return false;
+      const diasMap = { ...diasConOperaciones(lecD.mapa, ops) };
+      if ((Number(diasMap[fecha]) || 0) > 0) diasMap[fecha] = (Number(diasMap[fecha]) || 0) - 1;
+      const nuevoOps = { ...ops, __dias: diasMap };
+      delete nuevoOps["a:" + id];
+      const ro = escribirMapaEstudioControlado(CLAVE_OPERACIONES, nuevoOps);
+      if (!ro.ok) {
+        if (ro.escrito) restaurarRawEstudio(CLAVE_OPERACIONES, lecOp.raw);
+        return false;
+      }
+      const rd = escribirMapaEstudioControlado(CLAVES.dias, diasMap);
+      if (!rd.ok) {
+        if (rd.escrito) restaurarRawEstudio(CLAVES.dias, lecD.raw);
+        restaurarRawEstudio(CLAVE_OPERACIONES, lecOp.raw);
+        return false;
+      }
+      dias = diasMap;
+    } else if (marcaReserva) {
+      const nuevoOps = { ...ops };
+      delete nuevoOps["a:" + id];
+      const ro = escribirMapaEstudioControlado(CLAVE_OPERACIONES, nuevoOps);
+      if (!ro.ok) {
+        if (ro.escrito) restaurarRawEstudio(CLAVE_OPERACIONES, lecOp.raw);
+        return false;
+      }
+    }
+    const lecE2 = leerEntregasSeguro();
+    if (lecE2.ok) {
+      let cambio = false;
+      const entregas = { ...lecE2.mapa };
+      for (const [eid, er] of Object.entries(entregas)) {
+        if (er && er.reservas && er.reservas[id]) {
+          const r = { ...er };
+          const reservas = { ...r.reservas };
+          delete reservas[id];
+          if (Object.keys(reservas).length) r.reservas = reservas; else delete r.reservas;
+          entregas[eid] = r;
+          cambio = true;
+        }
+      }
+      if (cambio) {
+        const re = escribirMapaEstudioControlado(CLAVE_ENTREGAS, entregas);
+        if (!re.ok) return false;
+      }
+    }
+    return true;
+  }
   function resolverEstudioPendiente(opciones) {
     const soloCompletados = !!(opciones && opciones.soloCompletados);
     try { sincronizarDiasDesdeOperaciones(); } catch { /* se reintentará */ }
@@ -3515,74 +3592,32 @@
     let opsMapa = { ...lecOp.mapa };
     let opsRaw = lecOp.raw;
     const devolverReserva = (clave, it) => {
-      const id = it && it.id;
-      if (!id) return true;
-      const fecha = typeof it.diasFecha === "string" && it.diasFecha ? it.diasFecha : (typeof it.fecha === "string" && it.fecha ? it.fecha : hoyISO());
-      let teniaReserva = false;
-      let cambioEntregas = false;
-      const lecE = leerEntregasSeguro();
-      if (lecE.ok) {
-        const entregas = { ...lecE.mapa };
-        for (const [eid, er] of Object.entries(entregas)) {
-          if (!er || !er.reservas || typeof er.reservas !== "object" || !er.reservas[id]) continue;
-          teniaReserva = true;
-          const r = { ...er };
-          const reservas = { ...r.reservas };
-          delete reservas[id];
-          if (Object.keys(reservas).length) r.reservas = reservas; else delete r.reservas;
-          if (r.estado === "pendiente" && Number.isFinite(Number(r.diasObjetivo))) {
-            r.diasObjetivo = Math.max(0, Number(r.diasObjetivo) - 1);
-          } else if (r.estado !== "pendiente") {
-            const lecD = leerMapaEstudioSeguro(CLAVES.dias);
-            if (lecD.ok) {
-              const diasMap = { ...diasConOperaciones(lecD.mapa, opsMapa) };
-              if ((Number(diasMap[fecha]) || 0) > 0) {
-                diasMap[fecha] = (Number(diasMap[fecha]) || 0) - 1;
-                const rd = escribirMapaEstudioControlado(CLAVES.dias, diasMap);
-                if (!rd.ok) return false;
-                dias = diasMap;
-              }
-            }
-          }
-          entregas[eid] = r;
-          cambioEntregas = true;
-        }
-        if (cambioEntregas) {
-          const re = escribirMapaEstudioControlado(CLAVE_ENTREGAS, entregas);
-          if (!re.ok) return false;
-        }
-      }
-      const reg = opsMapa["a:" + id];
-      if (reg && reg.reservada) {
-        teniaReserva = true;
-        const nuevo = { ...opsMapa };
-        delete nuevo["a:" + id];
-        const opsW = escribirMapaEstudioControlado(CLAVE_OPERACIONES, nuevo);
-        if (!opsW.ok) {
-          if (opsW.escrito) restaurarRawEstudio(CLAVE_OPERACIONES, opsRaw);
-          return false;
-        }
-        opsMapa = nuevo;
-        opsRaw = JSON.stringify(nuevo);
-        if (!cambioEntregas) {
-          const lecD = leerMapaEstudioSeguro(CLAVES.dias);
-          if (lecD.ok) {
-            const diasMap = { ...diasConOperaciones(lecD.mapa, opsMapa) };
-            if ((Number(diasMap[fecha]) || 0) > 0) {
-              diasMap[fecha] = (Number(diasMap[fecha]) || 0) - 1;
-              const rd = escribirMapaEstudioControlado(CLAVES.dias, diasMap);
-              if (!rd.ok) return false;
-              dias = diasMap;
-            }
-          }
-        }
-      }
-      return teniaReserva || true;
+      const ok = devolverReservaGlobal(clave, it);
+      if (!ok) return false;
+      const lecOp2 = leerMapaEstudioSeguro(CLAVE_OPERACIONES);
+      if (lecOp2.ok) { opsMapa = { ...lecOp2.mapa }; opsRaw = lecOp2.raw; }
+      const lecD2 = leerMapaEstudioSeguro(CLAVES.dias);
+      if (lecD2.ok) dias = diasConOperaciones(lecD2.mapa, opsMapa);
+      return true;
     };
     const completarActividad = (clave, it) => {
       const id = it && it.id;
       if (!id) return false;
-      if (opsMapa["a:" + id]) return true;
+      if (opsMapa["a:" + id]) {
+        if (opsMapa.__dias || !opsMapa["c:" + id]) return true;
+        const lecDOld = leerMapaEstudioSeguro(CLAVES.dias);
+        if (!lecDOld.ok) return false;
+        const baseOld = diasConOperaciones(lecDOld.mapa, opsMapa);
+        const hOld = typeof it.diasFecha === "string" && it.diasFecha ? it.diasFecha : (typeof it.fecha === "string" && it.fecha ? it.fecha : hoyISO());
+        const diasOld = { ...baseOld, [hOld]: (Number(baseOld[hOld]) || 0) + 1 };
+        const opsOld = { ...opsMapa, __dias: diasOld };
+        const ro = escribirMapaEstudioControlado(CLAVE_OPERACIONES, opsOld);
+        if (!ro.ok) { if (ro.escrito) restaurarRawEstudio(CLAVE_OPERACIONES, opsRaw); return false; }
+        const rd = escribirMapaEstudioControlado(CLAVES.dias, diasOld);
+        if (!rd.ok) { if (rd.escrito) restaurarRawEstudio(CLAVES.dias, lecDOld.raw); restaurarRawEstudio(CLAVE_OPERACIONES, opsRaw); return false; }
+        opsMapa = opsOld; opsRaw = JSON.stringify(opsOld); dias = diasOld;
+        return true;
+      }
       if (!opsMapa["c:" + id]) return false;
       const lecD = leerMapaEstudioSeguro(CLAVES.dias);
       if (!lecD.ok) return false;
@@ -3636,7 +3671,7 @@
           cambio = true;
         }
       }
-      if (modificada) intentosMap[clave] = lista;
+      if (modificada) { if (lista.length) intentosMap[clave] = lista; else delete intentosMap[clave]; }
     }
     let quedanPendientes = false;
     for (const lista of Object.values(intentosMap)) {
@@ -3698,15 +3733,21 @@
       for (const clave of Object.keys(mapa)) {
         const lista = Array.isArray(mapa[clave]) ? mapa[clave] : [];
         const card = lecS.mapa[clave];
-        const filtrada = lista.filter((it) => {
-          if (!it) return false;
-          if (it.estado !== "pendiente-repaso" && it.estado !== "pendiente-rep") return true;
-          if (card && card.ultimoIntento === it.id) return true;
-          if (it.vista === VISTA_ACTUAL) return false;
-          if (!vistaEstaActiva(it.vista)) return false;
-          return true;
-        });
-        if (filtrada.length !== lista.length) { mapa[clave] = filtrada; cambio = true; }
+        const filtrada = [];
+        for (const it of lista) {
+          if (!it) continue;
+          if (it.estado !== "pendiente-repaso" && it.estado !== "pendiente-rep") { filtrada.push(it); continue; }
+          if (card && card.ultimoIntento === it.id) { filtrada.push(it); continue; }
+          if (it.vista === VISTA_ACTUAL || !vistaEstaActiva(it.vista)) {
+            if (!devolverReservaGlobal(clave, it)) { filtrada.push(it); continue; }
+            continue;
+          }
+          filtrada.push(it);
+        }
+        if (filtrada.length !== lista.length) {
+          if (filtrada.length) mapa[clave] = filtrada; else delete mapa[clave];
+          cambio = true;
+        }
       }
       if (cambio) {
         const r = escribirMapaEstudioControlado(CLAVES.intentos, mapa);
@@ -9054,6 +9095,8 @@
     const pedirSeguridad = seguridadPedida(pref);
 
     let i = 0, aciertosSesion = 0;
+    const aciertosContados = new Set();
+    const contarAcierto = (clave) => { if (!aciertosContados.has(clave)) { aciertosContados.add(clave); aciertosSesion++; } };
     const notasSesion = [];
     const reintentos = new Map();   // clave -> estado de reintentos; vive mientras dure la sesion
     const pistasVistas = new Map(); // clave -> cuantas pistas se han pedido
@@ -10074,7 +10117,7 @@
             errorBloqueoRepaso = ""; errorEntregaRepaso = "";
             if (modo2 === "interactiva") reintentos.set(clave, nuevo);
             respuestas[clave] = { elegida, correcta: acerto, seguro: null, segundos, intentoId: pendienteMismo.id, programada: true };
-            if (acerto) aciertosSesion++;
+            if (acerto) contarAcierto(clave);
             const r = cardNow;
             if (modo2 === "inmediata") { revelar(contenedor, q, clave, acerto, r, false); return; }
             if (acerto) { revelar(contenedor, q, clave, true, r, false); return; }
@@ -10087,7 +10130,12 @@
           try { resolverEstudioPendiente(); } catch { /* se comprobará abajo */ }
           const lecSNow = leerMapaEstudioSeguro(CLAVES.srs);
           const lecOpNow = leerMapaEstudioSeguro(CLAVE_OPERACIONES);
-          const opAplicada = lecOpNow.ok && !!(lecOpNow.mapa["c:" + prevResp.intentoId] && lecOpNow.mapa["a:" + prevResp.intentoId]);
+          if (!lecOpNow.ok || !lecSNow.ok) {
+            errorBloqueoRepaso = "No se ha podido comprobar el estado de la respuesta guardada. No se ha creado ninguna respuesta nueva; inténtalo de nuevo.";
+            pintar();
+            return;
+          }
+          const opAplicada = !!(lecOpNow.mapa["c:" + prevResp.intentoId] && lecOpNow.mapa["a:" + prevResp.intentoId]);
           if (lecSNow.ok && (opAplicada || (lecSNow.mapa[clave] && lecSNow.mapa[clave].ultimoIntento === prevResp.intentoId))) {
             const lecDNow = leerMapaEstudioSeguro(CLAVES.dias);
             if (lecDNow.ok) dias = lecDNow.mapa;
@@ -10096,11 +10144,12 @@
             srs = lecSNow.mapa;
             errorBloqueoRepaso = ""; errorEntregaRepaso = "";
             prevResp.programada = true;
-            if (acerto) aciertosSesion++;
+            const credito = prevResp.correcta === true;
+            if (credito) contarAcierto(clave);
             if (modo2 === "interactiva") reintentos.set(clave, nuevo);
             const cardNow = lecSNow.mapa[clave];
-            if (modo2 === "inmediata") { revelar(contenedor, q, clave, acerto, cardNow, false); return; }
-            if (acerto) { revelar(contenedor, q, clave, true, cardNow, false); return; }
+            if (modo2 === "inmediata") { revelar(contenedor, q, clave, credito, cardNow, false); return; }
+            if (credito) { revelar(contenedor, q, clave, true, cardNow, false); return; }
             revelar(contenedor, q, clave, false, cardNow, false);
             return;
           }
@@ -10195,7 +10244,7 @@
         if (modo2 === "interactiva") reintentos.set(clave, nuevo);
         const respuesta = { elegida, correcta: acerto, seguro: null, segundos, intentoId: guardado.id, programada: programaAhora };
         respuestas[clave] = respuesta;
-        if (acerto) aciertosSesion++;
+        if (acerto) contarAcierto(clave);
         if (falloIntermedio) {
           pintar();
           return;
@@ -10387,6 +10436,8 @@
           if (resp && !resp.programada) {
             const res = completarProgramacionPendiente(clave, acerto, resp.seguro ?? null, resp.intentoId);
             if (!res) {
+              if (modo2 === "interactiva") reintentos.delete(clave);
+              delete respuestas[clave];
               errorBloqueoRepaso = "No se ha podido guardar la respuesta completa (intento, tarjeta y actividad). No se avanza; libera espacio o inténtalo de nuevo.";
               pintar();
               return;
