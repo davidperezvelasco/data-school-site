@@ -280,7 +280,7 @@
         if (res.escrito) escritas.push(op);
         let completo = true;
         for (let i = escritas.length - 1; i >= 0; i--) {
-          if (!restaurarRawEstudio(escritas[i].clave, escritas[i].raw)) completo = false;
+          if (!restaurarRawEstudio(escritas[i].clave, escritas[i].raw)) { completo = false; break; }
         }
         if (!completo) {
           try { localStorage.setItem(CLAVE_RECONCILIACION, JSON.stringify({ tipo: "estudio", momento: Date.now() })); } catch { /* sin almacén */ }
@@ -289,19 +289,28 @@
       }
       escritas.push(op);
     }
-    if (operaciones.some((op) => op.clave === CLAVES.dias)) {
-      try { bumpActividadPendiente(hoyISO()); } catch { /* se corregirá al recuperar */ }
-    }
     return { ok: true, revertido: true };
   };
   const hayReconciliacionPendiente = () => {
     try { return !!localStorage.getItem(CLAVE_RECONCILIACION); } catch { return true; }
   };
-  const hayOperacionEstudioIncompleta = () => {
+  const limpiarMarcaReconciliacionSiLimpio = () => {
+    try {
+      const lec = leerMapaEstudioSeguro(CLAVES.intentos);
+      if (!lec.ok) return;
+      const hay = Object.values(lec.mapa).some((lista) => Array.isArray(lista) && lista.some((it) => it && (it.estado === "pendiente-leccion" || it.estado === "pendiente-repaso" || it.estado === "pendiente-rep")));
+      if (hay) return;
+      const bruto = localStorage.getItem(CLAVE_RECONCILIACION);
+      if (!bruto) return;
+      const obj = JSON.parse(bruto);
+      if (obj && obj.tipo === "estudio") localStorage.removeItem(CLAVE_RECONCILIACION);
+    } catch { /* se reintentará */ }
+  };
+  const hayOperacionEstudioIncompleta = (opciones) => {
     if (hayReconciliacionPendiente()) return true;
     try {
       const lectura = leerMapaEstudioSeguro(CLAVES.intentos);
-      if (!lectura.ok) return true;
+      if (!lectura.ok) return !(opciones && opciones.ignorarIlegible);
       for (const lista of Object.values(lectura.mapa)) {
         if (Array.isArray(lista) && lista.some((it) => it && (it.estado === "pendiente-leccion" || it.estado === "pendiente-repaso" || it.estado === "pendiente-rep"))) return true;
       }
@@ -551,36 +560,54 @@
       return false;
     }
     dias = mapa;
-    try { bumpActividadPendiente(h); } catch { /* se corregirá al recuperar */ }
     return true;
   }
 
-  function bumpActividadPendiente(fecha) {
-    const lectura = leerEntregasSeguro();
-    if (!lectura.ok) return false;
-    const mapa = { ...lectura.mapa };
+  function operacionActividadPendiente() {
+    const h = hoyISO();
+    let raw, mapa, diasRaw, diasMapa;
+    try {
+      raw = localStorage.getItem(CLAVE_ENTREGAS);
+      mapa = raw ? JSON.parse(raw) : {};
+      diasRaw = localStorage.getItem(CLAVES.dias);
+      diasMapa = diasRaw ? JSON.parse(diasRaw) : {};
+    } catch { return { error: false, op: null }; }
+    if (!mapa || typeof mapa !== "object" || Array.isArray(mapa)) return { error: false, op: null };
+    if (!diasMapa || typeof diasMapa !== "object" || Array.isArray(diasMapa)) return { error: false, op: null };
+    const actualHoy = Number(diasMapa[h]) || 0;
     let cambio = false;
+    const nuevo = { ...mapa };
     for (const [id, reg] of Object.entries(mapa)) {
       if (!reg || reg.estado !== "pendiente" || !Array.isArray(reg.detalle)) continue;
-      const fechaReg = typeof reg.diasFecha === "string" && reg.diasFecha ? reg.diasFecha : fecha;
-      if (fechaReg !== fecha) continue;
-      const objetivo = Number(reg.diasObjetivo);
-      if (reg.diasObjetivo !== undefined && reg.diasObjetivo !== null && Number.isFinite(objetivo)) {
-        mapa[id] = { ...reg, diasObjetivo: objetivo + 1 };
+      const fechaReg = typeof reg.diasFecha === "string" && reg.diasFecha ? reg.diasFecha : h;
+      if (fechaReg !== h) continue;
+      const n = reg.detalle.length;
+      if (reg.diasObjetivo !== undefined && reg.diasObjetivo !== null && Number.isFinite(Number(reg.diasObjetivo))) {
+        nuevo[id] = { ...reg, diasObjetivo: Number(reg.diasObjetivo) + 1 };
         cambio = true;
         continue;
       }
-      const n = reg.detalle.length;
       const bits = typeof reg.a === "string" && reg.a.length === 2 * n + 1 ? reg.a : "";
+      const base = Number(reg.diasBase) || 0;
       if (bits && bits[2 * n] === "1") {
-        mapa[id] = { ...reg, diasBase: (Number(reg.diasBase) || 0) + 1 };
+        nuevo[id] = { ...reg, diasBase: base + 1 };
+        cambio = true;
+      } else if (reg.v === 2) {
+        // Sin objetivo todavía: la recuperación añadirá su propio detalle sobre la actividad actual.
+      } else {
+        // Formato heredado V18/V19: convertir a v2 con objetivo explícito para no absorber lo ajeno.
+        const aplicadoYa = actualHoy >= base + n;
+        nuevo[id] = { ...reg, v: 2, diasBase: base, diasObjetivo: (aplicadoYa ? actualHoy : actualHoy + n) + 1 };
         cambio = true;
       }
     }
-    if (cambio) {
-      try { localStorage.setItem(CLAVE_ENTREGAS, JSON.stringify(mapa)); } catch { return false; }
-    }
-    return true;
+    if (!cambio) return { error: false, op: null };
+    return { error: false, op: { clave: CLAVE_ENTREGAS, mapa: nuevo, raw } };
+  }
+  function bumpActividadPendiente(fecha) {
+    const op = operacionActividadPendiente();
+    if (op.error || !op.op) return false;
+    return escribirMapaEstudioControlado(op.op.clave, op.op.mapa).ok;
   }
 
   // ── Carga perezosa del contenido por fase ─────────────────────────────
@@ -3371,6 +3398,7 @@
   }
   function resolverEstudioPendiente(opciones) {
     const soloCompletados = !!(opciones && opciones.soloCompletados);
+    const limpiarHuerfanosSeguridad = !!(opciones && opciones.limpiarHuerfanosSeguridad);
     const lecI = leerMapaEstudioSeguro(CLAVES.intentos);
     if (!lecI.ok) return false;
     const intentosMap = { ...lecI.mapa };
@@ -3378,6 +3406,23 @@
     if (!lecS.ok) return false;
     const srsMap = { ...lecS.mapa };
     let cambio = false;
+    const completarActividad = (clave, it) => {
+      const lecD = leerMapaEstudioSeguro(CLAVES.dias);
+      if (!lecD.ok) return false;
+      const h = hoyISO();
+      const actual = Number(lecD.mapa[h]) || 0;
+      const base = Number.isFinite(Number(it.diasBase)) ? Number(it.diasBase) : 0;
+      if (actual <= base) {
+        const diasMap = { ...lecD.mapa, [h]: actual + 1 };
+        const res = escribirMapaEstudioControlado(CLAVES.dias, diasMap);
+        if (!res.ok) {
+          if (res.escrito) restaurarRawEstudio(CLAVES.dias, lecD.raw);
+          return false;
+        }
+        dias = diasMap;
+      }
+      return true;
+    };
     for (const clave of Object.keys(intentosMap)) {
       const lista = Array.isArray(intentosMap[clave]) ? intentosMap[clave].slice() : [];
       let modificada = false;
@@ -3387,7 +3432,13 @@
         const card = srsMap[clave];
         if (it.estado === "pendiente-repaso") {
           if (card && card.ultimoIntento === it.id) {
+            if (!completarActividad(clave, it)) continue;
             lista[i] = { ...it, estado: null };
+            modificada = true;
+            cambio = true;
+          } else if (limpiarHuerfanosSeguridad) {
+            lista.splice(i, 1);
+            i--;
             modificada = true;
             cambio = true;
           }
@@ -3395,6 +3446,7 @@
         }
         if (it.estado !== "pendiente-rep") continue;
         if (card && card.ultimoIntento === it.id) {
+          if (!completarActividad(clave, it)) continue;
           lista[i] = { ...it, estado: null };
           modificada = true;
           cambio = true;
@@ -3421,15 +3473,7 @@
         return false;
       }
       intentos = intentosMap;
-    }
-    if (cambio && !quedanPendientes) {
-      try {
-        const bruto = localStorage.getItem(CLAVE_RECONCILIACION);
-        if (bruto) {
-          const obj = JSON.parse(bruto);
-          if (obj && obj.tipo === "estudio") localStorage.removeItem(CLAVE_RECONCILIACION);
-        }
-      } catch { /* se reintentará */ }
+      if (!quedanPendientes) limpiarMarcaReconciliacionSiLimpio();
     }
     return true;
   }
@@ -3440,7 +3484,7 @@
     const lectura = leerEntregasSeguro();
     if (!lectura.ok) return { ok: false, mensaje: "No se ha podido comprobar el estado de Repaso; no se ha modificado nada." };
     const pendientes = Object.entries(lectura.mapa).filter(([, r]) => r && r.estado === "pendiente");
-    if (pendientes.length || hayOperacionEstudioIncompleta()) {
+    if (pendientes.length || hayOperacionEstudioIncompleta({ ignorarIlegible: true })) {
       return { ok: false, mensaje: "Hay una entrega de Repaso pendiente de completar en este perfil. Termínala en Repaso (o recarga la página) antes de importar la copia; no se ha modificado nada." };
     }
     return { ok: true };
@@ -4550,6 +4594,9 @@
       const h = hoyISO();
       diasMap[h] = (Number(diasMap[h]) || 0) + 1;
       ops.push({ clave: CLAVES.dias, mapa: diasMap, raw: lecturaDias.raw });
+      const opPendiente = operacionActividadPendiente();
+      if (opPendiente.error) return null;
+      if (opPendiente.op) ops.push(opPendiente.op);
     }
     const res = ejecutarTransaccionMapas(ops);
     if (!res.ok) return null;
@@ -9002,25 +9049,37 @@
       const lecS = leerMapaEstudioSeguro(CLAVES.srs);
       const lecD = leerMapaEstudioSeguro(CLAVES.dias);
       if (!lecI.ok || !lecS.ok || !lecD.ok) return null;
+      const h = hoyISO();
+      const baseDias = Number(lecD.mapa[h]) || 0;
       const intentosMap = { ...lecI.mapa };
-      const lista = Array.isArray(intentosMap[clave]) ? intentosMap[clave].slice() : [];
+      let lista = Array.isArray(intentosMap[clave]) ? intentosMap[clave].slice() : [];
       let idx = intentoId ? lista.findIndex((it) => it && it.id === intentoId) : lista.length - 1;
       if (intentoId && idx < 0) idx = -1;
       if (idx >= 0) {
         if (!lista[idx] || typeof lista[idx] !== "object") return null;
-        lista[idx] = { ...lista[idx], seguro, estado: "pendiente-repaso" };
+        const cardPrevio = lecS.mapa[clave];
+        const idActual = lista[idx].id;
+        const elegidaActual = lista[idx].elegida;
+        const correctaActual = !!lista[idx].correcta;
+        lista = lista.filter((it) => !(it && it.id !== idActual && it.estado === "pendiente-repaso" && String(it.elegida) === String(elegidaActual) && (!!it.correcta) === correctaActual && (!cardPrevio || cardPrevio.ultimoIntento !== it.id)));
+        idx = lista.findIndex((it) => it && it.id === idActual);
+        if (idx < 0) return null;
+        lista[idx] = { ...lista[idx], seguro, estado: "pendiente-repaso", diasBase: baseDias };
         intentosMap[clave] = lista.slice(-TOPE_INTENTOS);
       }
       const srsMap = { ...lecS.mapa };
       const prog = calcularProgramacionEnMapa(srsMap, clave, acerto, seguro, null, intentoId);
       const diasMap = { ...lecD.mapa };
-      const h = hoyISO();
       diasMap[h] = (Number(diasMap[h]) || 0) + 1;
-      const txn = ejecutarTransaccionMapas([
+      const opPend = operacionActividadPendiente();
+      if (opPend.error) return null;
+      const ops = [
         { clave: CLAVES.intentos, mapa: intentosMap, raw: lecI.raw },
         { clave: CLAVES.srs, mapa: srsMap, raw: lecS.raw },
         { clave: CLAVES.dias, mapa: diasMap, raw: lecD.raw },
-      ]);
+      ];
+      if (opPend.op) ops.push(opPend.op);
+      const txn = ejecutarTransaccionMapas(ops);
       if (!txn.ok) return null;
       intentos = intentosMap;
       srs = srsMap;
@@ -9031,6 +9090,7 @@
         const resLimpio = escribirMapaEstudioControlado(CLAVES.intentos, intentosLimpio);
         if (resLimpio.ok) intentos = intentosLimpio;
       }
+      limpiarMarcaReconciliacionSiLimpio();
       return prog;
     }
 
@@ -9049,6 +9109,25 @@
         }
         r.programada = true;
       }
+      try {
+        const lecI = leerMapaEstudioSeguro(CLAVES.intentos);
+        const lecS = leerMapaEstudioSeguro(CLAVES.srs);
+        if (lecI.ok && lecS.ok) {
+          const mapa = { ...lecI.mapa };
+          let cambio = false;
+          for (const clave of Object.keys(mapa)) {
+            const lista = Array.isArray(mapa[clave]) ? mapa[clave] : [];
+            const card = lecS.mapa[clave];
+            if (!card || !card.ultimoIntento || !lista.some((it) => it && it.id === card.ultimoIntento)) continue;
+            const filtrada = lista.filter((it) => !(it && it.estado === "pendiente-repaso" && it.id !== card.ultimoIntento));
+            if (filtrada.length !== lista.length) { mapa[clave] = filtrada; cambio = true; }
+          }
+          if (cambio) {
+            const r = escribirMapaEstudioControlado(CLAVES.intentos, mapa);
+            if (r.ok) { intentos = mapa; limpiarMarcaReconciliacionSiLimpio(); }
+          }
+        }
+      } catch { /* se reintentará */ }
       entregado = true;
       notasSesion.length = 0;
       for (const clave of colaSesion) {
@@ -9702,7 +9781,43 @@
         const falloIntermedio = modo2 === "interactiva" && !acerto && !nuevo.agotados;
         const pedirSegAhora = pedirSeguridad && (modo2 === "inmediata" || acerto);
         const programaAhora = !falloIntermedio && !pedirSegAhora;
-        try { resolverEstudioPendiente(); } catch { /* se reintentará al guardar */ }
+        let pendienteMismo = null;
+        try {
+          const lecPrev = leerMapaEstudioSeguro(CLAVES.intentos);
+          const lecCard = leerMapaEstudioSeguro(CLAVES.srs);
+          if (lecPrev.ok && lecCard.ok && !pedirSegAhora) {
+            const previa = Array.isArray(lecPrev.mapa[clave]) ? lecPrev.mapa[clave] : [];
+            const cardPrev = lecCard.mapa[clave];
+            for (const it of previa) {
+              if (it && (it.estado === "pendiente-rep" || it.estado === "pendiente-repaso") && String(it.elegida) === String(elegida) && !it.seguro && cardPrev && cardPrev.ultimoIntento === it.id) { pendienteMismo = it; break; }
+            }
+          }
+        } catch { /* sin pendiente */ }
+        let resolvio = false;
+        try { resolvio = resolverEstudioPendiente(); } catch { resolvio = false; }
+        if (pendienteMismo && resolvio && !pedirSegAhora) {
+          const lecSrsNow = leerMapaEstudioSeguro(CLAVES.srs);
+          const cardNow = lecSrsNow.ok ? lecSrsNow.mapa[clave] : null;
+          if (cardNow && cardNow.ultimoIntento === pendienteMismo.id) {
+            if (programaAhora) {
+              const lecDNow = leerMapaEstudioSeguro(CLAVES.dias);
+              if (lecDNow.ok) dias = lecDNow.mapa;
+              const lecINow = leerMapaEstudioSeguro(CLAVES.intentos);
+              if (lecINow.ok) intentos = lecINow.mapa;
+              const lecSNow = leerMapaEstudioSeguro(CLAVES.srs);
+              if (lecSNow.ok) srs = lecSNow.mapa;
+            }
+            errorBloqueoRepaso = ""; errorEntregaRepaso = "";
+            if (modo2 === "interactiva") reintentos.set(clave, nuevo);
+            respuestas[clave] = { elegida, correcta: acerto, seguro: null, segundos, intentoId: pendienteMismo.id, programada: true };
+            if (acerto) aciertosSesion++;
+            const r = cardNow;
+            if (modo2 === "inmediata") { revelar(contenedor, q, clave, acerto, r, false); return; }
+            if (acerto) { revelar(contenedor, q, clave, true, r, false); return; }
+            revelar(contenedor, q, clave, false, r, false);
+            return;
+          }
+        }
         const lecIntentos = leerMapaEstudioSeguro(CLAVES.intentos);
         if (!lecIntentos.ok) {
           errorBloqueoRepaso = "No se ha podido leer el historial de intentos de forma segura. No se ha guardado nada; inténtalo de nuevo.";
@@ -9741,9 +9856,17 @@
           prog = calcularProgramacionEnMapa(srsMap, clave, acerto, null, null, guardado.id);
           diasMap = { ...lecDias.mapa };
           const h = hoyISO();
+          guardado.diasBase = Number(lecDias.mapa[h]) || 0;
           diasMap[h] = (Number(diasMap[h]) || 0) + 1;
           ops.push({ clave: CLAVES.srs, mapa: srsMap, raw: lecSrs.raw });
           ops.push({ clave: CLAVES.dias, mapa: diasMap, raw: lecDias.raw });
+          const opPendiente = operacionActividadPendiente();
+          if (opPendiente.error) {
+            errorBloqueoRepaso = "No se ha podido coordinar la actividad con una entrega pendiente. No se ha guardado nada; inténtalo de nuevo.";
+            pintar();
+            return;
+          }
+          if (opPendiente.op) ops.push(opPendiente.op);
         }
         const txn = ejecutarTransaccionMapas(ops);
         if (!txn.ok) {
@@ -9754,6 +9877,7 @@
         intentos = intentosMap;
         if (srsMap) srs = srsMap;
         if (diasMap) dias = diasMap;
+        errorBloqueoRepaso = ""; errorEntregaRepaso = "";
         if (programaAhora) {
           const intentosLimpio = {
             ...intentosMap,
@@ -9761,6 +9885,7 @@
           };
           const resLimpio = escribirMapaEstudioControlado(CLAVES.intentos, intentosLimpio);
           if (resLimpio.ok) intentos = intentosLimpio;
+          limpiarMarcaReconciliacionSiLimpio();
         }
         if (modo2 === "interactiva") reintentos.set(clave, nuevo);
         const respuesta = { elegida, correcta: acerto, seguro: null, segundos, intentoId: guardado.id, programada: programaAhora };
@@ -9810,6 +9935,7 @@
       });
       $("#repaso-siguiente", contenedor)?.addEventListener("click", async () => {
         avisoContinuada = false;
+        $$(".opcion", contenedor).forEach((b) => { b.disabled = true; });
         await guardar();
         if (sesionObsoleta) {
           if (!mensajeNoVigente) {
@@ -9934,6 +10060,7 @@
             return;
           }
           if (intento) { intento.seguro = seguro; intento.programada = true; }
+          errorBloqueoRepaso = ""; errorEntregaRepaso = "";
           const calidad = calidadDe(acerto, seguro);
           $$("[data-seguridad]", v).forEach((x) => { x.disabled = true; if (x === b) x.classList.add("activo"); });
           const efecto = $("#seguridad-efecto", v);
@@ -9951,6 +10078,7 @@
           pintarIntentosDeLaPregunta(contenedor, clave, criterio);
         }));
         $("#siguiente-repaso", v)?.addEventListener("click", async () => {
+          $$(".opcion", v).forEach((b) => { b.disabled = true; });
           const resp = respuestas[clave];
           if (resp && !resp.programada) {
             const res = completarProgramacionPendiente(clave, acerto, resp.seguro ?? null, resp.intentoId);
@@ -9961,6 +10089,7 @@
             }
             resp.programada = true;
           }
+          errorBloqueoRepaso = ""; errorEntregaRepaso = "";
           await guardar();
           if (errorBloqueoRepaso) { pintar(); return; }
           i++;
@@ -16244,3 +16373,4 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
   if (document.readyState === "loading") alDocumento("DOMContentLoaded", iniciar);
   else iniciar();
 })();
+

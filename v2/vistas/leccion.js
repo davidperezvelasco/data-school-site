@@ -262,8 +262,8 @@
       }
       intentos = intentosLimpio;
       lista = Array.isArray(intentos[claveIntento]) ? intentos[claveIntento].slice() : [];
-      lecIntentos = { ok: true, valor: JSON.stringify(intentos) };
-      lecSrs = { ok: true, valor: JSON.stringify(srs) };
+      lecIntentos = { ok: true, raw: JSON.stringify(intentos), valor: intentos };
+      lecSrs = { ok: true, raw: JSON.stringify(srs), valor: srs };
       if (String(pendiente.elegida) === String(elegida) && (!!pendiente.correcta) === correcta) {
         notificarAprendizaje();
         return true;
@@ -327,13 +327,13 @@
     programarSobreMapa(srsNuevo, claveIntento, !!correcta, guardado.id);
     var resIntentos = escribirMapaControlado("aprender.v1.intentos", intentosNuevo);
     if (!resIntentos.ok) {
-      if (resIntentos.escrito) restaurarRaw("aprender.v1.intentos", lecIntentos.valor);
+      if (resIntentos.escrito) restaurarRaw("aprender.v1.intentos", lecIntentos.raw);
       return false;
     }
     var resSrs = escribirMapaControlado("aprender.v1.srs", srsNuevo);
     if (!resSrs.ok) {
-      if (resSrs.escrito) restaurarRaw("aprender.v1.srs", lecSrs.valor);
-      restaurarRaw("aprender.v1.intentos", lecIntentos.valor);
+      if (resSrs.escrito) restaurarRaw("aprender.v1.srs", lecSrs.raw);
+      restaurarRaw("aprender.v1.intentos", lecIntentos.raw);
       return false;
     }
     try {
