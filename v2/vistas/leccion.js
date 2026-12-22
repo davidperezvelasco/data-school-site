@@ -227,19 +227,21 @@
   }
 
   function registrarIntento(id, indice, elegida, correcta) {
+    var claveIntento = id + "#" + indice;
     var lecIntentos = leerRawSeguro("aprender.v1.intentos");
     var lecSrs = leerRawSeguro("aprender.v1.srs");
     var lecEntregas = leerRawSeguro("aprender.v1.repaso.entregas");
     if (!lecIntentos.ok || !lecSrs.ok || !lecEntregas.ok) return false;
     var intentos = mapaDe(lecIntentos.valor);
     var srs = mapaDe(lecSrs.valor);
-    var claveIntento = id + "#" + indice;
     var lista = Array.isArray(intentos[claveIntento]) ? intentos[claveIntento].slice() : [];
     var pendiente = null;
     for (var pi = 0; pi < lista.length; pi++) {
       if (lista[pi] && lista[pi].estado === "pendiente-leccion" && lista[pi].id) { pendiente = lista[pi]; break; }
     }
     if (pendiente) {
+      // Resolver primero la operación anterior pendiente; si el nuevo clic es otra opción, no se
+      // consume: después se registra como intento nuevo. Si repite la misma, solo se reconcilia.
       var card = srs[claveIntento];
       var aplicada = !!(card && card.ultimoIntentoLeccion === pendiente.id);
       if (!aplicada) {
@@ -258,8 +260,14 @@
         if (!aplicada) restaurarRaw("aprender.v1.srs", lecSrs.raw);
         return false;
       }
-      notificarAprendizaje();
-      return true;
+      intentos = intentosLimpio;
+      lista = Array.isArray(intentos[claveIntento]) ? intentos[claveIntento].slice() : [];
+      lecIntentos = { ok: true, valor: JSON.stringify(intentos) };
+      lecSrs = { ok: true, valor: JSON.stringify(srs) };
+      if (String(pendiente.elegida) === String(elegida) && (!!pendiente.correcta) === correcta) {
+        notificarAprendizaje();
+        return true;
+      }
     }
     var guardado = {
       id: nuevoIdIntento(),
@@ -319,19 +327,20 @@
     programarSobreMapa(srsNuevo, claveIntento, !!correcta, guardado.id);
     var resIntentos = escribirMapaControlado("aprender.v1.intentos", intentosNuevo);
     if (!resIntentos.ok) {
-      if (resIntentos.escrito) restaurarRaw("aprender.v1.intentos", lecIntentos.raw);
+      if (resIntentos.escrito) restaurarRaw("aprender.v1.intentos", lecIntentos.valor);
       return false;
     }
     var resSrs = escribirMapaControlado("aprender.v1.srs", srsNuevo);
     if (!resSrs.ok) {
-      if (resSrs.escrito) restaurarRaw("aprender.v1.srs", lecSrs.raw);
-      restaurarRaw("aprender.v1.intentos", lecIntentos.raw);
+      if (resSrs.escrito) restaurarRaw("aprender.v1.srs", lecSrs.valor);
+      restaurarRaw("aprender.v1.intentos", lecIntentos.valor);
       return false;
     }
     try {
       var limpiar = mapaDe(JSON.parse(JSON.stringify(intentosNuevo)));
       limpiar[claveIntento] = limpiarMarcaIntento(limpiar[claveIntento], guardado.id);
-      escribirMapaControlado("aprender.v1.intentos", limpiar);
+      var resLimpiar = escribirMapaControlado("aprender.v1.intentos", limpiar);
+      if (!resLimpiar.ok && !resLimpiar.escrito) escribirMapaControlado("aprender.v1.intentos", limpiar);
     } catch (e) { /* el marcador y la tarjeta permiten reconciliar después */ }
     if (pruebas.length) {
       try {
@@ -346,7 +355,6 @@
     notificarAprendizaje();
     return true;
   }
-
   function copiarTexto(texto) {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(texto);
