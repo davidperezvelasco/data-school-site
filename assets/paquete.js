@@ -20948,7 +20948,6 @@ window.SALIDAS_PAQUETES = {
           }
           return;
         }
-        if (errorBloqueoRepaso) { pintar(); return; }
         i = Math.min(colaSesion.length - 1, i + 1);
         pintar();
       });
