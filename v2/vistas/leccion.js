@@ -322,7 +322,17 @@
       }
     }
     var intentosNuevo = mapaDe(JSON.parse(JSON.stringify(intentos)));
-    intentosNuevo[claveIntento] = lista.slice(-5);
+    var esPendienteProtegido = function (it) {
+      if (!it || it === guardado) return false;
+      var id = String(it.id || "");
+      return !id.startsWith("e:") && (it.estado === "pendiente-repaso" || it.estado === "pendiente-rep" || it.estado === "pendiente-leccion");
+    };
+    var pendientes = lista.filter(esPendienteProtegido);
+    var completados = lista.filter(function (it) { return !esPendienteProtegido(it); });
+    var conservar = {};
+    pendientes.forEach(function (it) { conservar[it.id] = true; });
+    completados.slice(-5).forEach(function (it) { if (it && it.id) conservar[it.id] = true; });
+    intentosNuevo[claveIntento] = lista.filter(function (it) { return (it && conservar[it.id]) || (it && !it.id && pendientes.indexOf(it) >= 0); });
     var srsNuevo = mapaDe(JSON.parse(JSON.stringify(srs)));
     programarSobreMapa(srsNuevo, claveIntento, !!correcta, guardado.id);
     var resIntentos = escribirMapaControlado("aprender.v1.intentos", intentosNuevo);
