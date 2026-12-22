@@ -347,6 +347,7 @@
     var activas = clavesActivas();
     var sufijo = perfil() ? "." + perfil() : "";
     var internas = ["aprender.v1.estudio.operaciones" + sufijo];
+    var claveJournal = "aprender.v1.importacion" + sufijo;
     var previos = {};
     var objetivo = validada.claves;
     try {
@@ -368,15 +369,20 @@
     }
     var alteradas = [];
     try {
+      localStorage.setItem(claveJournal, JSON.stringify({ perfil: perfil(), objetivo: objetivo }));
+    } catch (e) {
+      return { ok: false, mensaje: "No se pudo guardar la copia en este navegador; se conservó el estado anterior." };
+    }
+    try {
+      internas.forEach(function (k) {
+        localStorage.removeItem(k);
+        alteradas.push(k);
+      });
       Object.keys(activas).forEach(function (k) {
         if (!Object.prototype.hasOwnProperty.call(objetivo, k)) {
           localStorage.removeItem(k);
           alteradas.push(k);
         }
-      });
-      internas.forEach(function (k) {
-        localStorage.removeItem(k);
-        alteradas.push(k);
       });
       Object.keys(objetivo).forEach(function (k) {
         localStorage.setItem(k, objetivo[k]);
@@ -386,6 +392,7 @@
         var esperado = Object.prototype.hasOwnProperty.call(objetivo, k) ? objetivo[k] : null;
         if (localStorage.getItem(k) !== esperado) throw new Error("verificación");
       });
+      try { localStorage.removeItem(claveJournal); } catch (ignorado) { /* se limpiara al arrancar */ }
     } catch (e) {
       // Liberar solo las claves que se han tocado y restaurar sus valores previos; las demás
       // no se borran nunca. La instantánea se leyó completa antes de empezar.
@@ -395,6 +402,7 @@
           try { localStorage.setItem(k, previos[k]); } catch (ignorado) { /* se verifica abajo */ }
         }
       });
+      try { localStorage.removeItem(claveJournal); } catch (ignorado) { /* nada */ }
       var conservado = Object.keys(activas).every(function (k) {
         try { return localStorage.getItem(k) === previos[k]; } catch (ignorado) { return false; }
       });

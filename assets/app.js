@@ -152,7 +152,10 @@
         const lectura = leerVistasActivas();
         if (!lectura.ok) continue;
         const vistas = { ...lectura.mapa };
-        vistas[VISTA_ACTUAL] = { t: Date.now(), r: location.hash || "" };
+        const ruta = location.hash || "";
+        const previa = vistas[VISTA_ACTUAL];
+        if (previa && typeof previa === "object" && previa.r === ruta) return;
+        vistas[VISTA_ACTUAL] = { t: Date.now(), r: ruta };
         localStorage.setItem(CLAVE_VISTAS, JSON.stringify(vistas));
         return;
       } catch { /* reintentar */ }
@@ -180,10 +183,52 @@
     const r = reg && typeof reg === "object" && typeof reg.r === "string" ? reg.r : "";
     return r.indexOf("#/repaso") === 0;
   };
+  const CLAVE_VISTAS_SINC = claveDe("aprender.v1.vistas.sinc");
   registrarVistaActiva();
-  try { setInterval(registrarVistaActiva, 1000); } catch { /* sin temporizador */ }
   try { window.addEventListener("pagehide", retirarVistaActiva); } catch { /* sin ventana */ }
   try { window.addEventListener("hashchange", registrarVistaActiva); } catch { /* sin ventana */ }
+  try {
+    if (navigator.locks && typeof navigator.locks.request === "function") {
+      navigator.locks.request("aprender.v1.vista." + VISTA_ACTUAL, () => new Promise(() => {})).catch(() => {});
+    }
+  } catch { /* sin Web Locks */ }
+  let reconciliandoVistas = false;
+  let ultimaFirmaVistas = "";
+  const storageGetNativo = Storage.prototype.getItem;
+  const storageSetNativo = Storage.prototype.setItem;
+  const reconciliarVistasPorLocks = async () => {
+    if (reconciliandoVistas) return;
+    try {
+      if (!navigator.locks || typeof navigator.locks.query !== "function") return;
+    } catch { return; }
+    reconciliandoVistas = true;
+    try {
+      const estado = await navigator.locks.query();
+      const nombres = new Set();
+      for (const lista of [estado.held || [], estado.pending || []]) for (const lock of lista) if (lock && typeof lock.name === "string") nombres.add(lock.name);
+      const rawV = storageGetNativo.call(localStorage, CLAVE_VISTAS);
+      const mapV = rawV ? JSON.parse(rawV) : {};
+      if (!mapV || typeof mapV !== "object" || Array.isArray(mapV)) return;
+      const vistas = { ...mapV };
+      const pref = "aprender.v1.vista.";
+      for (const vid of Object.keys(vistas)) {
+        if (!nombres.has(pref + vid)) delete vistas[vid];
+      }
+      for (const nombre of nombres) {
+        if (nombre.startsWith(pref)) {
+          const vid = nombre.slice(pref.length);
+          if (vid && !vistas[vid]) vistas[vid] = { t: Date.now(), r: "#/repaso" };
+        }
+      }
+      const firma = JSON.stringify(vistas);
+      if (firma === ultimaFirmaVistas && JSON.stringify(mapV) === firma) return;
+      ultimaFirmaVistas = firma;
+      if (JSON.stringify(mapV) !== firma) storageSetNativo.call(localStorage, CLAVE_VISTAS, firma);
+      storageSetNativo.call(localStorage, CLAVE_VISTAS_SINC, String(Date.now()));
+    } catch { /* se reintentará */ }
+    finally { reconciliandoVistas = false; }
+  };
+  try { reconciliarVistasPorLocks(); setInterval(reconciliarVistasPorLocks, 200); } catch { /* sin temporizador */ }
 
   // T20 · Modo de corrección de la sesión. «inmediata» corrige al responder; «diferida» guarda sin
   // revelar nada y es ENTREGAR el que registra los intentos. Cualquier otro valor se lee como
@@ -348,6 +393,20 @@
         const res = escribirMapaEstudioControlado(CLAVES.dias, fusion);
         if (!res.ok) return false;
         dias = fusion;
+      }
+      let quedanForzadas = false;
+      for (const fecha of Object.keys(forzar)) {
+        const opVal = opDias ? Number(opDias[fecha]) : NaN;
+        const diaVal = Number(fusion[fecha]);
+        if (Number.isFinite(opVal) && opVal === diaVal) delete forzar[fecha];
+        else if (!Number.isFinite(opVal)) delete forzar[fecha];
+        else quedanForzadas = true;
+      }
+      if (Object.keys(forzar).length !== Object.keys(lecOp.mapa.__forzarDias || {}).length || quedanForzadas) {
+        const nuevoOps = { ...lecOp.mapa };
+        if (Object.keys(forzar).length) nuevoOps.__forzarDias = forzar; else delete nuevoOps.__forzarDias;
+        const ro = escribirMapaEstudioControlado(CLAVE_OPERACIONES, nuevoOps);
+        if (!ro.ok) return false;
       }
       return true;
     } catch { return false; }
@@ -3392,13 +3451,17 @@
     const tieneObjetivo = datos.diasObjetivo !== undefined && datos.diasObjetivo !== null && Number.isFinite(Number(datos.diasObjetivo));
     const objetivoDeclarado = tieneObjetivo ? Number(datos.diasObjetivo) : null;
     let objetivoEfectivo = objetivoDeclarado;
+    let reservasActivasEntrega = null;
     if (tieneObjetivo && datos.reservas && typeof datos.reservas === "object") {
       const lecOps = leerMapaEstudioSeguro(CLAVE_OPERACIONES);
       if (!lecOps.ok) return { ok: false, motivo: "no se ha podido comprobar la actividad reservada" };
+      reservasActivasEntrega = {};
       for (const rid of Object.keys(datos.reservas)) {
         const mark = lecOps.mapa["a:" + rid];
-        if (!(mark && mark.reservada)) objetivoEfectivo = Math.max(0, objetivoEfectivo - 1);
+        if (mark && mark.reservada) reservasActivasEntrega[rid] = true;
+        else objetivoEfectivo = Math.max(0, objetivoEfectivo - 1);
       }
+      if (!Object.keys(reservasActivasEntrega).length) reservasActivasEntrega = null;
     }
     const baseDeclarada = Number(datos.diasBase) || 0;
     const marcarDiasObjetivo = (objetivo) => {
@@ -3413,7 +3476,9 @@
       }
       const actual = mapaD[id];
       if (!actual || typeof actual !== "object") return false;
-      mapaD[id] = { ...actual, a: cadena, diasBase: baseDeclarada, diasObjetivo: objetivo };
+      const regReservas = reservasActivasEntrega || null;
+      mapaD[id] = { ...actual, a: cadena, diasBase: baseDeclarada, diasObjetivo: objetivo, ...(regReservas ? { reservas: regReservas } : {}) };
+      if (!regReservas) delete mapaD[id].reservas;
       try { localStorage.setItem(CLAVE_ENTREGAS, JSON.stringify(mapaD)); } catch { return false; }
       datos.a = cadena;
       datos.diasBase = baseDeclarada;
@@ -3481,15 +3546,19 @@
     if (!previo) return { ok: false, motivo: "no se encuentra el registro pendiente" };
     let reservasCompletas = null;
     if (previo.reservas && typeof previo.reservas === "object") {
-      const lecOpsR = leerMapaEstudioSeguro(CLAVE_OPERACIONES);
-      if (lecOpsR.ok) {
+      if (!tieneObjetivo) {
+        const lecOpsR = leerMapaEstudioSeguro(CLAVE_OPERACIONES);
+        if (!lecOpsR.ok) return { ok: false, motivo: "no se ha podido comprobar la actividad reservada" };
         reservasCompletas = {};
         for (const rid of Object.keys(previo.reservas)) {
           const mark = lecOpsR.mapa["a:" + rid];
           if (mark && mark.reservada) reservasCompletas[rid] = true;
         }
-        if (!Object.keys(reservasCompletas).length) reservasCompletas = null;
-      } else reservasCompletas = previo.reservas;
+      } else {
+        if (!reservasActivasEntrega) reservasCompletas = null;
+        else reservasCompletas = reservasActivasEntrega;
+      }
+      if (reservasCompletas && !Object.keys(reservasCompletas).length) reservasCompletas = null;
     }
     mapa[id] = { respondidas: previo.respondidas, aciertos: previo.aciertos, total: previo.total, momento: previo.momento, estado: "completa", ...(reservasCompletas ? { reservas: reservasCompletas } : {}) };
     try { localStorage.setItem(CLAVE_ENTREGAS, JSON.stringify(mapa)); }
@@ -3788,8 +3857,11 @@
           if (it.estado !== "pendiente-repaso" && it.estado !== "pendiente-rep") { filtrada.push(it); continue; }
           if (card && card.ultimoIntento === it.id) { filtrada.push(it); continue; }
           const registrada = !!(it.vista && Object.prototype.hasOwnProperty.call(vistas, it.vista));
+          let sinc = 0;
+          try { sinc = Number(localStorage.getItem(CLAVE_VISTAS_SINC) || 0) || 0; } catch { sinc = 0; }
           const reciente = !!(it.ts && (Date.now() - Number(it.ts)) < 10000);
-          const activa = vistaPermitePendiente(it.vista) || (!registrada && reciente);
+          const sinRegistroActiva = sinc > 0 ? !(it.ts && sinc >= Number(it.ts)) : reciente;
+          const activa = vistaPermitePendiente(it.vista) || (!registrada && sinRegistroActiva);
           if (it.vista === VISTA_ACTUAL || !activa) {
             if (!devolverReservaGlobal(clave, it)) { filtrada.push(it); continue; }
             continue;
@@ -16626,7 +16698,32 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
     else window.addEventListener("load", registrar, { once: true });
   }
 
+  function recuperarImportacionPendiente() {
+    try {
+      const claveJ = claveDe("aprender.v1.importacion");
+      const bruto = localStorage.getItem(claveJ);
+      if (!bruto) return true;
+      const j = JSON.parse(bruto);
+      if (!j || typeof j !== "object" || j.perfil !== PERFIL || !j.objetivo || typeof j.objetivo !== "object" || Array.isArray(j.objetivo)) return false;
+      const suf = PERFIL ? "." + PERFIL : "";
+      const bases = ["aprender.v1.progreso", "aprender.v1.srs", "aprender.v1.pref", "aprender.v1.dias", "aprender.v1.ultimo", "aprender.v1.intentos"];
+      localStorage.removeItem(claveDe("aprender.v1.estudio.operaciones"));
+      for (const base of bases) {
+        const k = base + suf;
+        if (Object.prototype.hasOwnProperty.call(j.objetivo, k)) localStorage.setItem(k, j.objetivo[k]);
+        else localStorage.removeItem(k);
+      }
+      for (const base of bases) {
+        const k = base + suf;
+        const esperado = Object.prototype.hasOwnProperty.call(j.objetivo, k) ? j.objetivo[k] : null;
+        if (localStorage.getItem(k) !== esperado) return false;
+      }
+      localStorage.removeItem(claveJ);
+      return true;
+    } catch { return false; }
+  }
   function iniciar() {
+    try { recuperarImportacionPendiente(); } catch { /* se reintentará al recargar */ }
     ejecutarMigracionAlArranque();
     try { resolverDescartesPendientes(); } catch { /* se reintentará al entrar en Repaso */ }
     try { resolverEstudioPendiente({ soloCompletados: true }); } catch { /* se reintentará al entrar en Repaso */ }
