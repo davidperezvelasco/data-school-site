@@ -152,7 +152,48 @@
     "</div>";
   }
 
+  function recuperarJournalExport(activas) {
+    var sufijo = perfil() ? "." + perfil() : "";
+    var claveJournal = "aprender.v1.importacion" + sufijo;
+    var raw;
+    try { raw = localStorage.getItem(claveJournal); } catch (e) { return false; }
+    if (!raw) return true;
+    try {
+      var j = JSON.parse(raw);
+      if (!j || typeof j !== "object" || !j.objetivo || typeof j.objetivo !== "object") return false;
+      var obj = j.objetivo;
+      var prev = j.previos && typeof j.previos === "object" ? j.previos : {};
+      var claves = Object.keys(activas);
+      var actual = {};
+      claves.forEach(function (k) { actual[k] = localStorage.getItem(k); });
+      var igualObj = claves.every(function (k) { var e = Object.prototype.hasOwnProperty.call(obj, k) ? obj[k] : null; return actual[k] === e; });
+      var igualPrev = claves.every(function (k) { var e = Object.prototype.hasOwnProperty.call(prev, k) ? prev[k] : null; return actual[k] === e; });
+      if (igualObj || igualPrev) {
+        localStorage.removeItem("aprender.v1.estudio.operaciones" + sufijo);
+        localStorage.removeItem(claveJournal);
+        return true;
+      }
+      var posterior = claves.some(function (k) {
+        var eo = Object.prototype.hasOwnProperty.call(obj, k) ? obj[k] : null;
+        var ep = Object.prototype.hasOwnProperty.call(prev, k) ? prev[k] : null;
+        return actual[k] !== eo && actual[k] !== ep;
+      });
+      if (posterior) { localStorage.removeItem(claveJournal); return true; }
+      localStorage.removeItem("aprender.v1.estudio.operaciones" + sufijo);
+      claves.forEach(function (k) {
+        if (Object.prototype.hasOwnProperty.call(obj, k)) localStorage.setItem(k, obj[k]);
+        else localStorage.removeItem(k);
+      });
+      var ok = claves.every(function (k) { var e = Object.prototype.hasOwnProperty.call(obj, k) ? obj[k] : null; return localStorage.getItem(k) === e; });
+      if (!ok) return false;
+      localStorage.removeItem(claveJournal);
+      return true;
+    } catch (e) { return false; }
+  }
+
   function exportar() {
+    var activasPrev = clavesActivas();
+    if (!recuperarJournalExport(activasPrev)) return { ok: false, mensaje: "Hay una importacion pendiente sin resolver; recarga Progreso antes de exportar." };
     if (window.DataSchoolUI && typeof window.DataSchoolUI.prepararExportacion === "function") {
       var prep;
       try { prep = window.DataSchoolUI.prepararExportacion(); } catch (e) { prep = { ok: false, mensaje: "No se ha podido comprobar el estado de Repaso; no se ha exportado la copia." }; }
@@ -369,7 +410,9 @@
     }
     var alteradas = [];
     try {
-      localStorage.setItem(claveJournal, JSON.stringify({ perfil: perfil(), objetivo: objetivo }));
+      var previosPub = {};
+      Object.keys(activas).forEach(function (k) { previosPub[k] = previos[k]; });
+      localStorage.setItem(claveJournal, JSON.stringify({ perfil: perfil(), objetivo: objetivo, previos: previosPub }));
     } catch (e) {
       return { ok: false, mensaje: "No se pudo guardar la copia en este navegador; se conservó el estado anterior." };
     }

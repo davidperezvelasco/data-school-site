@@ -11376,7 +11376,7 @@ window.SALIDAS_PAQUETES = {
       if (!lecD.ok) return false;
       let cambio = false;
       const fusion = { ...lecD.mapa };
-      const forzar = lecOp.mapa.__forzarDias && typeof lecOp.mapa.__forzarDias === "object" ? lecOp.mapa.__forzarDias : {};
+      const forzar = lecOp.mapa.__forzarDias && typeof lecOp.mapa.__forzarDias === "object" ? { ...lecOp.mapa.__forzarDias } : {};
       for (const [fecha, valor] of Object.entries(opDias)) {
         const n = Number(valor) || 0;
         const actualF = Number(fusion[fecha]) || 0;
@@ -14652,6 +14652,7 @@ window.SALIDAS_PAQUETES = {
       const entregas = { ...lecE2.mapa };
       for (const [eid, er] of Object.entries(entregas)) {
         if (er && er.reservas && er.reservas[id]) {
+          if (er.estado === "pendiente") continue;
           const r = { ...er };
           const reservas = { ...r.reservas };
           delete reservas[id];
@@ -14853,7 +14854,7 @@ window.SALIDAS_PAQUETES = {
           let sinc = 0;
           try { sinc = Number(localStorage.getItem(CLAVE_VISTAS_SINC) || 0) || 0; } catch { sinc = 0; }
           const reciente = !!(it.ts && (Date.now() - Number(it.ts)) < 10000);
-          const sinRegistroActiva = sinc > 0 ? !(it.ts && sinc >= Number(it.ts)) : reciente;
+          const sinRegistroActiva = sinc > 0 ? !!(it.ts && sinc < Number(it.ts)) : reciente;
           const activa = vistaPermitePendiente(it.vista) || (!registrada && sinRegistroActiva);
           if (it.vista === VISTA_ACTUAL || !activa) {
             if (!devolverReservaGlobal(clave, it)) { filtrada.push(it); continue; }
@@ -27700,17 +27701,36 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
       if (!j || typeof j !== "object" || j.perfil !== PERFIL || !j.objetivo || typeof j.objetivo !== "object" || Array.isArray(j.objetivo)) return false;
       const suf = PERFIL ? "." + PERFIL : "";
       const bases = ["aprender.v1.progreso", "aprender.v1.srs", "aprender.v1.pref", "aprender.v1.dias", "aprender.v1.ultimo", "aprender.v1.intentos"];
+      const claves = bases.map((b) => b + suf);
+      const prev = j.previos && typeof j.previos === "object" ? j.previos : null;
+      const actual = {};
+      for (const k of claves) actual[k] = localStorage.getItem(k);
+      const igualObj = claves.every((k) => actual[k] === (Object.prototype.hasOwnProperty.call(j.objetivo, k) ? j.objetivo[k] : null));
+      if (igualObj) {
+        localStorage.removeItem(claveDe("aprender.v1.estudio.operaciones"));
+        localStorage.removeItem(claveJ);
+        return true;
+      }
+      if (prev) {
+        const igualPrev = claves.every((k) => actual[k] === (Object.prototype.hasOwnProperty.call(prev, k) ? prev[k] : null));
+        if (igualPrev) { localStorage.removeItem(claveJ); return true; }
+        const posterior = claves.some((k) => {
+          const eo = Object.prototype.hasOwnProperty.call(j.objetivo, k) ? j.objetivo[k] : null;
+          const ep = Object.prototype.hasOwnProperty.call(prev, k) ? prev[k] : null;
+          return actual[k] !== eo && actual[k] !== ep;
+        });
+        if (posterior) { localStorage.removeItem(claveJ); return true; }
+      }
       localStorage.removeItem(claveDe("aprender.v1.estudio.operaciones"));
-      for (const base of bases) {
-        const k = base + suf;
+      for (const k of claves) {
         if (Object.prototype.hasOwnProperty.call(j.objetivo, k)) localStorage.setItem(k, j.objetivo[k]);
         else localStorage.removeItem(k);
       }
-      for (const base of bases) {
-        const k = base + suf;
+      for (const k of claves) {
         const esperado = Object.prototype.hasOwnProperty.call(j.objetivo, k) ? j.objetivo[k] : null;
         if (localStorage.getItem(k) !== esperado) return false;
       }
+      try { dias = leer(CLAVES.dias, {}); } catch { /* se releerá */ }
       localStorage.removeItem(claveJ);
       return true;
     } catch { return false; }
