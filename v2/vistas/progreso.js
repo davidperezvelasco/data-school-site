@@ -193,7 +193,7 @@
 
   function exportar() {
     var activasPrev = clavesActivas();
-    if (!recuperarJournalExport(activasPrev)) return { ok: false, mensaje: "Hay una importacion pendiente sin resolver; recarga Progreso antes de exportar." };
+    if (!recuperarJournalExport(activasPrev)) return { ok: false, mensaje: "Hay una importación pendiente sin resolver; recarga Progreso antes de exportar." };
     if (window.DataSchoolUI && typeof window.DataSchoolUI.prepararExportacion === "function") {
       var prep;
       try { prep = window.DataSchoolUI.prepararExportacion(); } catch (e) { prep = { ok: false, mensaje: "No se ha podido comprobar el estado de Repaso; no se ha exportado la copia." }; }

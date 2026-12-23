@@ -3498,7 +3498,7 @@
       return true;
     };
     if (tieneObjetivo) {
-      if (pruebaDiasDiario) {
+      if (pruebaDiasDiario && actualHoy >= objetivoEfectivo) {
         if (!pruebaDiasBit) { bits[bitDias] = "1"; persistirBits(); }
       } else if (actualHoy >= objetivoEfectivo) {
         if (!pruebaDiasBit) { bits[bitDias] = "1"; persistirBits(); }
@@ -3637,6 +3637,13 @@
         return false;
       }
       dias = diasMap;
+      {
+        const f = { ...nuevoOps.__forzarDias };
+        delete f[fecha];
+        const o2 = { ...nuevoOps };
+        if (Object.keys(f).length) o2.__forzarDias = f; else delete o2.__forzarDias;
+        escribirMapaEstudioControlado(CLAVE_OPERACIONES, o2);
+      }
     } else if (marcaReserva) {
       const nuevoOps = { ...ops, __devueltas: { ...devueltas, [id]: true } };
       delete nuevoOps["a:" + id];
@@ -3728,7 +3735,14 @@
         opsMapa = opsOld; opsRaw = JSON.stringify(opsOld); dias = diasOld;
         return true;
       }
-      if (!opsMapa["c:" + id]) return false;
+      if (!opsMapa["c:" + id]) {
+        if (it.ts) return false;
+        const lecL = leerMapaEstudioSeguro(CLAVES.dias);
+        if (!lecL.ok) return false;
+        const fL = it.diasFecha || it.fecha || hoyISO();
+        const conBase = it.diasBase !== undefined && it.diasBase !== null && Number.isFinite(Number(it.diasBase));
+        if (!conBase || (Number(diasConOperaciones(lecL.mapa, opsMapa)[fL]) || 0) > Number(it.diasBase)) return true;
+      }
       const lecD = leerMapaEstudioSeguro(CLAVES.dias);
       if (!lecD.ok) return false;
       const baseDias = diasConOperaciones(lecD.mapa, opsMapa);
@@ -3758,6 +3772,12 @@
         const it = lista[i];
         if (!it) continue;
         const card = srsMap[clave];
+        if (it.estado === "pendiente-leccion") {
+          if (card && card.ultimoIntentoLeccion === it.id) lista[i] = { ...it, estado: null }; else { lista.splice(i, 1); i--; }
+          modificada = true;
+          cambio = true;
+          continue;
+        }
         if (it.estado === "pendiente-repaso") {
           if (card && card.ultimoIntento === it.id) {
             if (!completarActividad(clave, it)) continue;
@@ -16743,7 +16763,13 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
     } catch { return false; }
   }
   function iniciar() {
-    try { recuperarImportacionPendiente(); } catch { /* se reintentará al recargar */ }
+    const claveDiario = claveDe("aprender.v1.importacion");
+    let diarioPendiente = false;
+    try { diarioPendiente = !recuperarImportacionPendiente(); } catch { diarioPendiente = true; }
+    const completarDiario = () => { if (diarioPendiente && (() => { try { return recuperarImportacionPendiente(); } catch { return false; } })()) diarioPendiente = false; };
+    completarDiario();
+    window.addEventListener("storage", (ev) => { if (ev.key === claveDiario || ev.key === null) diarioPendiente = true; });
+    for (const tipo of ["click", "keydown", "input", "change", "popstate", "hashchange"]) window.addEventListener(tipo, completarDiario, true);
     ejecutarMigracionAlArranque();
     try { resolverDescartesPendientes(); } catch { /* se reintentará al entrar en Repaso */ }
     try { resolverEstudioPendiente({ soloCompletados: true }); } catch { /* se reintentará al entrar en Repaso */ }
