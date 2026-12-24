@@ -16765,10 +16765,25 @@ python verificar.py   # 25 comprobaciones, VERDE</code></pre></div>
   function iniciar() {
     const claveDiario = claveDe("aprender.v1.importacion");
     let diarioPendiente = false;
+    let mapasViejos = false;
+    const releerMapas = () => {
+      try {
+        const [pro, pre] = [CLAVES.progreso, CLAVES.pref].map((k) => JSON.parse(localStorage.getItem(k) || "null"));
+        progreso = pro || {};
+        pref = pre || { tema: "auto", repasoDia: 20, objetivoDia: 20 };
+        mapasViejos = false;
+      } catch { /* ilegible: se sigue con la memoria y se reintenta en la siguiente accion */ }
+    };
     try { diarioPendiente = !recuperarImportacionPendiente(); } catch { diarioPendiente = true; }
-    const completarDiario = () => { if (diarioPendiente && (() => { try { return recuperarImportacionPendiente(); } catch { return false; } })()) diarioPendiente = false; };
+    const completarDiario = () => {
+      if (diarioPendiente && (() => { try { return recuperarImportacionPendiente(); } catch { return false; } })()) { diarioPendiente = false; mapasViejos = true; }
+      if (mapasViejos) releerMapas();
+    };
     completarDiario();
-    window.addEventListener("storage", (ev) => { if (ev.key === claveDiario || ev.key === null) diarioPendiente = true; });
+    window.addEventListener("storage", (ev) => {
+      if (ev.key === claveDiario || ev.key === null) diarioPendiente = true;
+      if ([CLAVES.progreso, CLAVES.pref, null].includes(ev.key)) mapasViejos = true;
+    });
     for (const tipo of ["click", "keydown", "input", "change", "popstate", "hashchange"]) window.addEventListener(tipo, completarDiario, true);
     ejecutarMigracionAlArranque();
     try { resolverDescartesPendientes(); } catch { /* se reintentará al entrar en Repaso */ }
